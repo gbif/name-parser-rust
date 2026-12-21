@@ -3523,6 +3523,15 @@ static LOWERCASE_CULTIVAR_GROUP: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(\p{Lu}\p{Ll}+(?-u:\s+)\p{Ll}[\p{Ll}\-]+)(?-u:\s+)(?:\(?(\p{Ll}+(?:(?-u:\s+)\p{Ll}+)*)(?-u:\s+)cultivar-group\)?|cv\.?-gr\.?(?-u:\s+)(\p{Ll}+(?:(?-u:\s+)\p{Ll}+)*))(?-u:\s*)$").unwrap()
 });
 
+/// A Cultivar Group with its marker in front, right after the species or an infraspecific name:
+/// `Triticum aestivum group Aestivum L.` (#263 comment). Group 1 the name, group 2 the group's
+/// epithet, capitalised words of letters only, group 3 the authorship, if any: an abbreviation or
+/// a bracket. An author with a year (`group Shavrin 2019`), a code (`group Sff1`) or a phrase
+/// running on in lower case (`group Nusa Tenggara Barat species`) does not match.
+static GROUP_BEFORE_CULTIVAR_GROUP: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\p{Lu}\p{Ll}+(?-u:\s+)\p{Ll}[\p{Ll}\-]+(?:(?-u:\s+)(?:subsp|ssp|var|convar)\.?(?-u:\s+)\p{Ll}[\p{Ll}\-]+)?)(?-u:\s+)[Gg]roup(?-u:\s+)(\p{Lu}\p{Ll}{2,}(?:(?-u:\s+)\p{Lu}\p{Ll}{2,})*)(?:(?-u:\s+)((?:\p{Lu}[\p{L}'\-]*\.|\().*))?(?-u:\s*)$").unwrap()
+});
+
 /// A cultivar epithet in lower case after its marker, of one or more words: `cv. tahiti`, `cv.
 /// oreja de burro`. Group 1 the epithet.
 static LOWERCASE_CULTIVAR: LazyLock<Regex> = LazyLock::new(|| {
@@ -3576,6 +3585,19 @@ fn normalise_cultivar_spelling(_ctx: &mut ParseContext, s: String) -> String {
     let s = CULTIVAR_MARKER_SPELLING
         .replace_all(&s, " cv. $1")
         .into_owned();
+    // `Triticum aestivum group Aestivum L.` -> `Triticum aestivum L. Aestivum Group`; not after the
+    // word `species` (`Penstemon species group Bridgesiani`)
+    let s = match GROUP_BEFORE_CULTIVAR_GROUP.captures(&s) {
+        Some(caps) if !caps[1].ends_with(" species") => {
+            let authorship = caps.get(3).map_or("", |m| java_trim(m.as_str()));
+            if authorship.is_empty() {
+                format!("{} {} Group", &caps[1], &caps[2])
+            } else {
+                format!("{} {authorship} {} Group", &caps[1], &caps[2])
+            }
+        }
+        _ => s,
+    };
     let s = match LOWERCASE_CULTIVAR_GROUP.captures(&s) {
         Some(caps) => {
             let group = caps.get(2).or(caps.get(3)).unwrap().as_str();

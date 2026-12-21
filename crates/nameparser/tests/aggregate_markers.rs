@@ -299,3 +299,52 @@ fn parse_simple(input: &str) -> ParseResultName {
         epithet: pn.specific_epithet,
     }
 }
+
+/// A capitalised word after `group` is the epithet of a Cultivar Group written with its marker in
+/// front, not an aggregate with an author (#263 comment): GBIF occurrences have `Triticum aestivum
+/// group Aestivum` some 7,000 times. The authorship after it belongs to the species, as in
+/// `Triticum aestivum L. Aestivum Group`.
+#[test]
+fn group_before_a_capitalised_epithet_is_a_cultivar_group() {
+    assert_name("Triticum aestivum group Aestivum")
+        .cultivar_sp_rank("Triticum", "aestivum", Rank::CultivarGroup, "Aestivum")
+        .nothing_else();
+    assert_name("Triticum aestivum Group Aestivum")
+        .cultivar_sp_rank("Triticum", "aestivum", Rank::CultivarGroup, "Aestivum")
+        .nothing_else();
+    for input in [
+        "Triticum aestivum group Aestivum L.",
+        "Triticum aestivum L. Aestivum Group",
+    ] {
+        assert_name(input)
+            .cultivar_sp_rank("Triticum", "aestivum", Rank::CultivarGroup, "Aestivum")
+            .comb_authors(None, &["L."])
+            .nothing_else();
+    }
+    assert_name("Brassica oleracea group Capitata (L.) DC.")
+        .cultivar_sp_rank("Brassica", "oleracea", Rank::CultivarGroup, "Capitata")
+        .bas_authors(None, &["L."])
+        .comb_authors(None, &["DC."])
+        .nothing_else();
+    // a trailing `group` and a lower-case epithet after `gr.` stay aggregates
+    assert_aggregate("Triticum aestivum group", "Triticum", "aestivum");
+    assert_aggregate("Rana gr. esculenta", "Rana", "esculenta");
+}
+
+/// Not a Cultivar Group: an author with a year, a code, or a capitalised phrase that runs on in
+/// lower case after `group`.
+#[test]
+fn group_before_an_author_or_a_label_is_no_cultivar_group() {
+    for input in [
+        "Geodromicus crassipalpis group Shavrin 2019",
+        "Colocasiomyia gigantea group Fartyal et al., 2013",
+        "Diolcogaster basimacula group Sff1",
+        "Anopheles leucosphyrus group Nusa Tenggara Barat species",
+        "Penstemon species group Bridgesiani",
+    ] {
+        let nameparser::ParseResult::Parsed(pn) = nameparser::parse(input, None, None, None) else {
+            continue;
+        };
+        assert_ne!(pn.rank, Rank::CultivarGroup, "{input}");
+    }
+}
