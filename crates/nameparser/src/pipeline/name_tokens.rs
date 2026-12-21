@@ -86,11 +86,39 @@ pub(crate) fn is_author_year(s: &str) -> bool {
 }
 
 /// The aggregate marker that, with no epithet before it, opens the phrase of an unnamed aggregate
-/// as `sp.` opens that of an unnamed species: `Taraxacum agg.`, `Acalitus agg.
-/// brevitarsus/phyllereus`. Its rank is SPECIES_AGGREGATE. Not the word `aggregate`, which is an
-/// epithet too: `Centaurea aggregate Fisch. & C.A.Mey.`, `Rumphella aggregate`.
+/// as `sp.` opens that of an unnamed species: `Taraxacum agg.`, `Taraxacum aggr.`, `Taraxacum
+/// coll.`, `Acalitus agg. brevitarsus/phyllereus`. Its rank is SPECIES_AGGREGATE. Not the word
+/// `aggregate`, which is an epithet too: `Centaurea aggregate Fisch. & C.A.Mey.`, `Rumphella
+/// aggregate`. `coll.` (collective species) only in lower case: `Coll.` is Collins.
 pub(crate) fn is_aggregate_marker(w: &str) -> bool {
-    w.eq_ignore_ascii_case("agg")
+    w.eq_ignore_ascii_case("agg") || w.eq_ignore_ascii_case("aggr") || w == "coll"
+}
+
+/// The word `w` at `ts[i]`, after the species epithet, makes the name a species aggregate (#263):
+/// `agg.`, `aggr.`, `aggregate`, `group`, `grp`, `complex`, `superspecies`, and in lower case only
+/// `coll.` (collective species), `gr.` and `cplx`. Capitalised these are authors: Collins
+/// (`Coll.`), Gray (`Gr.`). Not `gr.` after `ex`, the qualifier ex grege. Not `groupe` and
+/// `gruppe` either, which before an epithet are a made-up rank (`Coregonus lavaretus gruppe
+/// danica`); at the end of the name `strip_aggregate_suffix` takes them.
+pub(crate) fn is_aggregate_suffix_word(ts: &[Token], i: usize, w: &str) -> bool {
+    [
+        "agg",
+        "aggr",
+        "aggregate",
+        "group",
+        "grp",
+        "complex",
+        "superspecies",
+    ]
+    .iter()
+    .any(|m| w.eq_ignore_ascii_case(m))
+        || matches!(w, "coll" | "cplx")
+        || (w == "gr"
+            && !ts[..i]
+                .iter()
+                .rev()
+                .find(|t| t.kind == TokenKind::Word)
+                .is_some_and(|t| t.text.trim_end_matches('.') == "ex"))
 }
 
 /// A species marker glued to its number, the designation of an unnamed species: `Dynestinae sp2`,
@@ -1042,13 +1070,7 @@ pub(crate) fn classify(ctx: &mut ParseContext, boundary: usize) {
                     }
                 }
                 // 6. standalone aggregate marker after a species epithet
-                if !lower_epithets.is_empty()
-                    && (w.eq_ignore_ascii_case("agg")
-                        || w.eq_ignore_ascii_case("aggregate")
-                        || w.eq_ignore_ascii_case("group")
-                        || w.eq_ignore_ascii_case("complex")
-                        || w.eq_ignore_ascii_case("superspecies"))
-                {
+                if !lower_epithets.is_empty() && is_aggregate_suffix_word(ts, i, w) {
                     ctx.aggregate = true;
                     i += 1;
                     if i < ts.len() && ts[i].kind == TokenKind::Dot {

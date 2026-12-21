@@ -781,8 +781,13 @@ static CLADE_KEYWORD: LazyLock<Regex> =
 // informal name (anchor = the monomial, phrase = the marker) rather than erroring. Captures: group 1 =
 // the stem, group 2 = the marker word. (Match set is unchanged from the Java port; capture groups
 // added for stem/marker extraction.) Java origin: `Pattern.UNICODE_CHARACTER_CLASS`, no scoping.
-static MONOMIAL_AGGREGATE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^([\p{Lu}][\p{L}]+)(?:-|\s+)(group|complex)$").unwrap());
+//
+// Rust-only (#263): also the lower-case abbreviations `grp`, `gr.` and the French and German
+// `groupe` and `gruppe` ("Astyanax gr.", "Tanytarsus grp"), after a space only.
+static MONOMIAL_AGGREGATE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^([\p{Lu}][\p{L}]+)(?:(?:-|\s+)(group|complex)|\s+(grp\.?|gr\.|groupe|gruppe))$")
+        .unwrap()
+});
 
 // "-lineage" / " lineage" labels ("Vermistella-lineage", "NC12A-lineage", "he2-lineage"): informal
 // phylogenetic lineage names. The stem accepts any letter case and embedded digits, so it may be a
@@ -1004,7 +1009,8 @@ pub fn run(original: &str, ctx: &mut ParseContext) -> Result<(), ParseError> {
     // 5.0.0 RESCUES this into an informal name (anchor = the monomial, phrase = the marker) rather than
     // erroring. (Was `Err(INFORMAL)` in 4.2.0.)
     if let Some(caps) = MONOMIAL_AGGREGATE.captures(&s) {
-        rescue_informal_group(ctx, &caps[1], &caps[2]);
+        let marker = caps.get(2).or(caps.get(3)).unwrap().as_str();
+        rescue_informal_group(ctx, &caps[1], marker);
         return Ok(());
     }
 

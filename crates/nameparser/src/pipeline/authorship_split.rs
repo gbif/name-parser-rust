@@ -426,12 +426,14 @@ pub fn find_boundary(tokens: &[Token], ctx: &ParseContext) -> usize {
                     }
                     continue;
                 }
-                // Aggregate suffix words within the name section
-                if w.eq_ignore_ascii_case("agg")
-                    || w.eq_ignore_ascii_case("aggregate")
-                    || w.eq_ignore_ascii_case("group")
-                    || w.eq_ignore_ascii_case("complex")
-                    || w.eq_ignore_ascii_case("superspecies")
+                // Aggregate suffix words within the name section. Those #263 added only after the
+                // species epithet: before it `gruppe` is a made-up rank ("Veronica Gruppe
+                // Pellidosperma").
+                if crate::pipeline::name_tokens::is_aggregate_suffix_word(tokens, i, w)
+                    && (have_epithet
+                        || ["agg", "aggregate", "group", "complex", "superspecies"]
+                            .iter()
+                            .any(|m| w.eq_ignore_ascii_case(m)))
                 {
                     i += 1;
                     if i < n && tokens[i].kind == TokenKind::Dot {

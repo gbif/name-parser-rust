@@ -82,6 +82,7 @@ pub(crate) fn run(ctx: &mut ParseContext) {
     s = capitalise_infrageneric_epithet(s);
     s = normalise_greek_letter_marker(s);
     s = strip_superspecies_marker(ctx, s);
+    s = strip_bracketed_aggregate_marker(ctx, s);
     s = join_particle_epithet(s);
     s = hyphenate_particle_phrase_epithet(ctx, s);
     s = normalise_minor_shapes(s);
@@ -2548,9 +2549,11 @@ fn normalise_minor_shapes(s: String) -> String {
     s
 }
 
-/// A superspecies marker between the genus and the epithet: `Eosembia supersp. thoracica`.
+/// A superspecies marker between the genus and the epithet: `Eosembia supersp. thoracica`. Or,
+/// in lower case, the species group of the epithet (#263): `Rana gr. esculenta`, `Aus grp. bus`,
+/// `Lutzomyia groupe davisi`. Not `ex gr.`, the qualifier "out of the group of".
 static SUPERSPECIES_MARKER: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(\p{Lu}\p{Ll}+)(?-u:\s+)(?i:supersp|superspecies)\.?(?-u:\s+)(\p{Ll})").unwrap()
+    Regex::new(r"^(\p{Lu}\p{Ll}+)(?-u:\s+)(?:(?i:supersp|superspecies)\.?|gr\.?|grp\.?|groupe)(?-u:\s+)(\p{Ll})").unwrap()
 });
 
 /// The Orthoptera, Embioptera and Plecoptera species files write a superspecies with the marker
@@ -2566,6 +2569,35 @@ fn strip_superspecies_marker(ctx: &mut ParseContext, s: String) -> String {
         }
         None => s,
     }
+}
+
+/// An aggregate marker in brackets after the species epithet (#263): `Galium aparine (agg.)`,
+/// `Rosa canina (Groupe)`, `Latridius minutus (grp) (L.)`. Group 1 the binomial, group 2 the
+/// marker, group 3 what follows. `agg.`, `coll.` and `gr.` only in lower case: `(Agg.)` is
+/// Aggeenko, `(Coll.)` Collins, `(Gr.)` Gray.
+static BRACKETED_AGGREGATE_MARKER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\p{Lu}\p{Ll}+(?-u:\s+)(?:\(\p{Lu}\p{Ll}+\)(?-u:\s+))?\p{Ll}[\p{Ll}\-]+)(?-u:\s*)\((agg\.?|coll\.?|gr\.|cplx\.?|(?i:aggr\.?|grp\.?|group|complex|groupe|gruppe))\)(?-u:\s*)(.*)$").unwrap()
+});
+
+/// See [`BRACKETED_AGGREGATE_MARKER`]. The marker goes and the name is a species aggregate. It was
+/// read as the basionym author `Groupe`, or left unparsed. `(Groupe)` and `(Gruppe)` only at the
+/// end: before another author they could be Axel Gruppe's.
+fn strip_bracketed_aggregate_marker(ctx: &mut ParseContext, s: String) -> String {
+    if let Some(caps) = BRACKETED_AGGREGATE_MARKER.captures(&s) {
+        let tail = &caps[3];
+        let marker = &caps[2];
+        if tail.is_empty()
+            || !(marker.eq_ignore_ascii_case("groupe") || marker.eq_ignore_ascii_case("gruppe"))
+        {
+            ctx.aggregate = true;
+            return if tail.is_empty() {
+                caps[1].to_string()
+            } else {
+                format!("{} {tail}", &caps[1])
+            };
+        }
+    }
+    s
 }
 
 /// An infrageneric rank marker and its epithet in brackets after the genus: `Achatinella (sect.
@@ -5977,9 +6009,13 @@ static NOTE_INFRASPECIFIC_TAIL: LazyLock<Regex> = LazyLock::new(|| {
 /// `\s` throughout) — reusing it here would introduce a `\s`-scope divergence from Java,
 /// so this is a fresh, correctly-scoped definition local to this module, same precedent
 /// as `SIC`/`CORRIG` in batch 2 (`strip_sic_and_corrig`'s doc comment).
+///
+/// Rust-only (#263): also `aggr.`, `grp`, the French `groupe` and German `Gruppe`, a capitalised
+/// `Species-Group`, and, in lower case only, `coll.` (collective species, `Coll.` is Collins), `gr.`
+/// (`Gr.` is Gray) and `cplx`. Group 1 is the marker word.
 static AGGREGATE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)(?-u:(?:\s+(?:agg\.?|aggregate|species\s+group|species\s+complex|group|complex|superspecies|supersp\.?)|\s*-\s*group|\s*-\s*aggregate)\s*)$",
+        r"(?-u:(?:\s+((?i:agg\.?|aggr\.?|aggregate|species\s*-?\s*group|species\s*-?\s*complex|group|complex|superspecies|supersp\.?|grp\.?|groupe|gruppe)|coll\.?|gr\.?|cplx\.?)|(?i:\s*-\s*group|\s*-\s*aggregate))\s*)$",
     )
     .unwrap()
 });
@@ -5995,8 +6031,40 @@ static AGGREGATE: LazyLock<Regex> = LazyLock::new(|| {
 /// "Achillea millefolium agg." / "... species group" / "...-group" all reduce the working
 /// string to "Achillea millefolium".
 fn strip_aggregate_suffix(ctx: &mut ParseContext, s: String) -> String {
-    if let Some(m) = AGGREGATE.find(&s) {
+    if let Some(caps) = AGGREGATE.captures(&s) {
+        let m = caps.get(0).unwrap();
         let rest = java_trim(&s[..m.start()]);
+        // Rust-only (#263): `groupe`, `Gruppe` and `gr.` mark an aggregate only right after the
+        // species epithet. After an author they are one (`Aspöck, Aspöck & Gruppe`), after a
+        // capitalised word `gr.` is a grex (`Paphiopedilum Maudiae gr.`). Nor after a connector or
+        // a particle: `Aspöck, Aspöck, and Gruppe`.
+        let marker = caps.get(1).map_or("", |g| g.as_str());
+        if ["groupe", "gruppe", "gr", "gr."]
+            .iter()
+            .any(|w| marker.eq_ignore_ascii_case(w))
+            && !rest.rsplit(' ').next().is_some_and(|w| {
+                w.starts_with(|c: char| c.is_lowercase())
+                    && !matches!(
+                        w.trim_end_matches('.'),
+                        "and" | "et" | "und" | "in" | "ex" | "y" | "e"
+                    )
+                    && !crate::token::is_particle(w)
+            })
+        {
+            return s;
+        }
+        // Rust-only (#263): after the designation of an unnamed species the marker stays part of
+        // its phrase: `Torymus sp. laetus gr.`, `Chrysotus n. sp. choricus group`. Not right after
+        // `sp.` (`Galium aparine sp. agg.`).
+        let words: Vec<&str> = rest.split_whitespace().collect();
+        if words.len() > 2
+            && words[1..words.len() - 1].iter().any(|w| {
+                let w = w.trim_end_matches('.');
+                w.eq_ignore_ascii_case("sp") || w.eq_ignore_ascii_case("spp")
+            })
+        {
+            return s;
+        }
         // Rust-only: after a genus alone (or with its subgenus) `agg.` is kept, so that
         // NameTokens reads the aggregate of an unnamed species as it reads `Genus sp.`:
         // `Taraxacum agg.`, `Acalitus (Aus) agg.` Stripped, the genus was left with no trace of
