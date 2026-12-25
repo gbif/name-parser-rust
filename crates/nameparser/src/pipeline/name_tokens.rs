@@ -192,8 +192,9 @@ pub(crate) fn classify(ctx: &mut ParseContext, boundary: usize) {
         let t = &ts[i];
 
         if t.kind == TokenKind::HybridMark {
-            // a plus sign before the genus is a graft-chimaera's, no hybrid's: `+Crataegomespilus`
-            if genus.is_none() && t.text == "+" {
+            // a plus sign before the genus is a graft-chimaera's, no hybrid's: `+Crataegomespilus`,
+            // and so it is before the epithet: `Laburnocytisus + adamii`
+            if lower_epithets.is_empty() && t.text == "+" {
                 ctx.name.graft_chimaera = true;
             } else if genus.is_some() && lower_epithets.is_empty() {
                 ctx.name.add_notho(NamePart::Specific);

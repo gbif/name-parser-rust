@@ -3941,8 +3941,88 @@ fn strip_bare_cultivar_marker(ctx: &mut ParseContext, s: String) -> String {
 
 /// Java CULTIVAR_GROUP_GREX (StripAndStash.java:200-202),
 /// `Pattern.UNICODE_CHARACTER_CLASS` -> keep default Unicode, ported verbatim.
-static CULTIVAR_GROUP_GREX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\s+([\p{Lu}][\p{L}]+(?:\s+[\p{Lu}][\p{L}]+)*)\s+(Group|grex|gx)\s*$").unwrap()
+static CULTIVAR_GROUP_GREX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&format!(r"\s+({GROUP_EPITHET})\s+(Group|grex|gx)\s*$")).unwrap());
+
+/// The epithet of a Cultivar Group or grex: capitalised words, and the little ones that join them,
+/// `Darkest of All`.
+const GROUP_EPITHET: &str =
+    r"\p{Lu}\p{L}+(?:\s+(?:(?:of|the|de|du|des|la|le|and)\s+){0,2}\p{Lu}\p{L}+)*";
+
+/// A Cultivar Group or grex, in brackets or not, before the epithet of a cultivar or a Group that
+/// belongs to it: `Dracaena fragrans (Deremensis Group) 'Christianne'` (ICNCP Art. 15.3),
+/// `Cymbidium Alexanderi gx 'Westonbirt'` (Art. 16.1). Group 1 the Group or grex.
+static GROUP_BEFORE_CULTIVAR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r"\s+(?:\(\s*({GROUP_EPITHET}\s+(?:Group|Gp\.?|grex|gx))\s*\)|({GROUP_EPITHET}\s+(?:Group|Gp\.?|grex|gx)))$"
+    ))
+    .unwrap()
+});
+
+/// Takes a [`GROUP_BEFORE_CULTIVAR`] off the end of `name`. There is one cultivar epithet, and the
+/// cultivar is the name; its Group was the author of the species.
+fn drop_group_of_cultivar(ctx: &mut ParseContext, name: String) -> String {
+    let Some(caps) = GROUP_BEFORE_CULTIVAR.captures(&name) else {
+        return name;
+    };
+    let group = caps.get(1).or(caps.get(2)).unwrap().as_str();
+    ctx.name
+        .add_warning(&format!("{}{group}", warnings::REMOVED_PREFIX));
+    name[..caps.get(0).unwrap().start()].to_string()
+}
+
+/// The start of a note or an annotation behind a cultivar or Group: `(nom. nud.)`, `auct.`, `hort.`,
+/// `[sic]`, `in press`, `ined.`, `†`, `non Mill.`
+const NOTE_AFTER_CULTIVAR: &str = concat!(
+    r"(?:\s*[,;])?\s+(?:[(\[]\s*)?(?:(?:nom|nomen|comb|orth|auctt?|hort|ined|sensu|non|nec|sic|corrig|unpubl|unpublished)",
+    r"(?:[.\s)\]].*)?|in\s+press\b.*|s\.\s?(?:l|str|s)\..*|†.*)$"
+);
+
+/// A Cultivar Group or grex before a note, see [`NOTE_AFTER_CULTIVAR`]. Group 1 the name up to the
+/// marker, group 2 the note.
+static CULTIVAR_GROUP_WITH_NOTE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r"^(.*\s{GROUP_EPITHET}\s+(?:Group|grex|gx))({NOTE_AFTER_CULTIVAR})"
+    ))
+    .unwrap()
+});
+
+/// A quoted cultivar epithet before a note, see [`NOTE_AFTER_CULTIVAR`]. Group 1 the name with the
+/// epithet, group 2 the note.
+static CULTIVAR_WITH_NOTE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r#"^(\p{{Lu}}.*?\s(?:'\p{{Lu}}[^'"]*'|"\p{{Lu}}[^'"]*"))({NOTE_AFTER_CULTIVAR})"#
+    ))
+    .unwrap()
+});
+
+/// A name (group 1) and its author (group 2), a basionym's bracket included.
+static NAME_AND_AUTHOR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^(\p{Lu}\p{Ll}+(?:\s+(?:[×x]\s?)?\p{Ll}[\p{Ll}\-]+)*)\s+(\(?\s*\p{Lu}[^\s\p{Lu}]*[\p{Ll}.].*)$",
+    )
+    .unwrap()
+});
+
+/// The author in front of a cultivar epithet taken off is the species': the step at the end of the
+/// parse that says so for `Rosa alba L. 'Rosea'` looks for the epithet at the end of the name.
+fn stash_species_author(ctx: &mut ParseContext, name: String) -> String {
+    match NAME_AND_AUTHOR.captures(&name) {
+        Some(caps) if ctx.name.cultivar_epithet.is_some() => {
+            ctx.pending_specific_author = Some(java_trim(&caps[2]).to_string());
+            caps[1].to_string()
+        }
+        _ => name,
+    }
+}
+
+/// A Cultivar Group before a bracketed author, `Brassica oleracea Capitata Group (L.) DC.` Group 1
+/// the name, group 2 the Group, group 3 the authorship.
+static CULTIVAR_GROUP_BEFORE_BRACKET: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r"^(\p{{Lu}}\p{{Ll}}+\s+\p{{Ll}}[\p{{Ll}}\-]+)\s+({GROUP_EPITHET}\s+Group)\s+(\(\s*\p{{Lu}}[^()]*\)(?:\s*\p{{Lu}}.*)?)$"
+    ))
+    .unwrap()
 });
 
 /// Java `StripAndStash.stripCultivarGroupGrex` (StripAndStash.java:990-1002). A trailing
@@ -3952,6 +4032,16 @@ static CULTIVAR_GROUP_GREX: LazyLock<Regex> = LazyLock::new(|| {
 /// "Group" or GREX for either "grex" or "gx" — matching Java's `"Group".equals(...)`
 /// ternary, which folds every OTHER alternative the pattern can capture to GREX.
 fn strip_cultivar_group_grex(ctx: &mut ParseContext, s: String) -> String {
+    // the note goes on to its own step
+    if let Some(caps) = CULTIVAR_GROUP_WITH_NOTE.captures(&s) {
+        let (name, note) = (caps[1].to_string(), caps[2].to_string());
+        let name = strip_cultivar_group_grex(ctx, name);
+        return stash_species_author(ctx, name) + &note;
+    }
+    let s = match CULTIVAR_GROUP_BEFORE_BRACKET.captures(&s) {
+        Some(caps) => format!("{} {} {}", &caps[1], &caps[3], &caps[2]),
+        None => s,
+    };
     if let Some(caps) = CULTIVAR_GROUP_GREX.captures(&s) {
         ctx.name.cultivar_epithet = Some(java_trim(caps.get(1).unwrap().as_str()).to_string());
         ctx.name.code = Some(NomCode::Cultivars);
@@ -3960,8 +4050,8 @@ fn strip_cultivar_group_grex(ctx: &mut ParseContext, s: String) -> String {
         } else {
             Rank::Grex
         };
-        let whole = caps.get(0).unwrap();
-        return java_trim(&s[..whole.start()]).to_string();
+        let name = java_trim(&s[..caps.get(0).unwrap().start()]).to_string();
+        return drop_group_of_cultivar(ctx, name);
     }
     s
 }
@@ -3976,9 +4066,9 @@ fn strip_cultivar_group_grex(ctx: &mut ParseContext, s: String) -> String {
 /// mode) has no analogous "matches invalid UTF-8" restriction to worry about here either
 /// way. `fancy_regex` has no ASCII mode for `\s` -> spelled out as the literal ASCII
 /// whitespace set. Group 1 = optional "cv. " prefix, group 2 = quote char, group 3 =
-/// cultivar epithet content.
+/// cultivar epithet content. A comma may be left behind it, of an authorship in its own column.
 static QUOTED_CULTIVAR_END: LazyLock<FancyRegex> = LazyLock::new(|| {
-    FancyRegex::new(r#"[ \t\n\x0B\f\r]+(cv\.?[ \t\n\x0B\f\r]+)?(['"])((?:[^'"]|(?<=\p{L})'(?=\p{L}|['" \t\n\x0B\f\r]))+)\2[ \t\n\x0B\f\r]*$"#)
+    FancyRegex::new(r#"[ \t\n\x0B\f\r]+(cv\.?[ \t\n\x0B\f\r]+)?(['"])((?:[^'"]|(?<=\p{L})'(?=\p{L}|['" \t\n\x0B\f\r]))+)\2[ \t\n\x0B\f\r]*,?$"#)
         .unwrap()
 });
 
@@ -4002,12 +4092,15 @@ static RANK_MARKER_SUFFIX: LazyLock<Regex> =
 /// start with a particle behind a capitalised epithet ("Acer saccharinum L. cv. 'Asplenifolium' de
 /// Bie"), groups 4 to 6 then; a quoted lower-case word before one is no cultivar (`Haplochromis
 /// "black" van Oijen, 1982`, a fish). Behind an explicit `cv.` it may be a bracketed basionym
-/// author (`Cyathea cooperi cv. 'Highland Lace' (Hook. ex F.Muell.) Domin`), groups 7 to 9.
+/// author (`Cyathea cooperi cv. 'Highland Lace' (Hook. ex F.Muell.) Domin`), groups 7 to 9, and
+/// behind a capitalised epithet in single quotes one with the author of the combination: `Weigela
+/// praecox 'Floreal' (Lemoine) L.H.Bailey`, groups 10 to 12.
 static QUOTED_CULTIVAR_MID: LazyLock<FancyRegex> = LazyLock::new(|| {
     FancyRegex::new(concat!(
         r#"\s+(?:cv\.?\s+)?(['"])((?:[^'"]|(?<=\p{L})'(?=\p{L}|['"]))+)\1(\s+[\p{Lu}].*)$"#,
         r#"|\s+(?:cv\.?\s+)?(['"])(\p{Lu}(?:[^'"]|(?<=\p{L})'(?=\p{L}|['"]))*)\4(\s+(?:(?:de|den|der|van|von|du|da|dos|la|le|ten|ter|zu|zur)\s+){1,2}[\p{Lu}].*)$"#,
         r#"|\s+cv\.?\s+(['"])((?:[^'"]|(?<=\p{L})'(?=\p{L}|['"]))+)\7(\s+\(.*)$"#,
+        r#"|\s+(')(\p{Lu}(?:[^'"]|(?<=\p{L})'(?=\p{L}|'))*)\10(\s+\(\s*\p{Lu}[^()]*\)\s*\p{Lu}.*)$"#,
     ))
     .unwrap()
 });
@@ -4180,6 +4273,12 @@ fn unquote_manuscript_epithet(s: String) -> String {
 }
 
 fn strip_quoted_cultivar(ctx: &mut ParseContext, mut s: String) -> String {
+    // the note goes on to its own step; without this the cultivar was read as an author
+    if let Some(caps) = CULTIVAR_WITH_NOTE.captures(&s) {
+        let (name, note) = (caps[1].to_string(), caps[2].to_string());
+        let name = strip_quoted_cultivar(ctx, name);
+        return stash_species_author(ctx, name) + &note;
+    }
     let cm = QUOTED_CULTIVAR_END.captures(&s).ok().flatten();
     let cm_found = cm.is_some();
     let has_cv_marker = cm.as_ref().is_some_and(|c| c.get(1).is_some());
@@ -4199,21 +4298,20 @@ fn strip_quoted_cultivar(ctx: &mut ParseContext, mut s: String) -> String {
         ctx.name.rank = Rank::Cultivar;
         s = java_trim(&s[..match_start]).to_string();
         s = java_trim(&TRAILING_CV.replace_all(&s, "")).to_string();
-        return s;
+        return drop_group_of_cultivar(ctx, s);
     }
 
     if let Some(caps) = QUOTED_CULTIVAR_MID.captures(&s).ok().flatten() {
         let match_start = caps.get(0).unwrap().start();
         let group = |k: usize| {
-            caps.get(k)
-                .or_else(|| caps.get(k + 3))
-                .or_else(|| caps.get(k + 6))
+            (0..4)
+                .find_map(|alternative| caps.get(k + 3 * alternative))
                 .unwrap()
                 .as_str()
         };
         let epithet = java_trim(group(2)).to_string();
         let tail = group(3).to_string();
-        let prefix = java_trim(&s[..match_start]).to_string();
+        let prefix = drop_group_of_cultivar(ctx, java_trim(&s[..match_start]).to_string());
         ctx.name.cultivar_epithet = Some(epithet);
         ctx.name.code = Some(NomCode::Cultivars);
         ctx.name.rank = Rank::Cultivar;
