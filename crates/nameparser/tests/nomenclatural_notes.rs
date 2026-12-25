@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Nomenclatural notes on a new rank or status, in lists and before other notes: what
+//! `org.gbif:name-parser` read as an epithet or an author. `subsp. nov.` replaced the epithet of
+//! the subspecies, and `nom. illeg. non L.` made L. an author of the name.
+
+mod common;
+use common::*;
+use nameparser::model::{NameType, NomCode, Rank};
+
+#[test]
+fn a_new_rank_after_a_complete_name() {
+    assert_name("Aus bus subsp. cus Smith, 1990, subsp. nov.")
+        .infra_species("Aus", "bus", Rank::Subspecies, "cus")
+        .comb_authors(Some("1990"), &["Smith"])
+        .nom_note("subsp. nov.")
+        .nothing_else();
+    assert_name("Aus bus subsp. cus Smith (subsp. nov.)")
+        .infra_species("Aus", "bus", Rank::Subspecies, "cus")
+        .comb_authors(None, &["Smith"])
+        .nom_note("subsp. nov.")
+        .nothing_else();
+    assert_name("Aus bus cus Smith, ssp. nov.")
+        .infra_species("Aus", "bus", Rank::InfraspecificName, "cus")
+        .comb_authors(None, &["Smith"])
+        .nom_note("ssp. nov.")
+        .nothing_else();
+    assert_name("Aus bus f. cus Smith, f. nov.")
+        .infra_species("Aus", "bus", Rank::Form, "cus")
+        .comb_authors(None, &["Smith"])
+        .nom_note("f. nov.")
+        .nothing_else();
+    assert_name("Ausinae Smith, subfam. nov.")
+        .monomial_rank("Ausinae", Rank::Subfamily)
+        .comb_authors(None, &["Smith"])
+        .nom_note("subfam. nov.")
+        .nothing_else();
+    assert_name("Aus (Bus) Smith, subgen. nov.")
+        .infrageneric_at("Aus", Rank::Subgenus, "Bus")
+        .comb_authors(None, &["Smith"])
+        .nom_note("subgen. nov.")
+        .nothing_else();
+    assert_name("Carex sect. Ovales Kunth, sect. nov.")
+        .infrageneric_at("Carex", Rank::SectionBotany, "Ovales")
+        .comb_authors(None, &["Kunth"])
+        .nom_note("sect. nov.")
+        .code(NomCode::Botanical)
+        .nothing_else();
+}
+
+/// No epithet yet: an informal name, as `Abies sp. nov.` is.
+#[test]
+fn a_new_subspecies_not_named_yet() {
+    assert_name("Heliconius timareta subsp. nov.")
+        .indet("Heliconius", "timareta", Rank::Subspecies)
+        .nom_note("subsp. nov.")
+        .type_(NameType::Informal)
+        .nothing_else();
+}
+
+#[test]
+fn a_new_or_revived_status() {
+    for (name, note) in [
+        ("Aus bus (Smith, 1900) stat. nov.", "stat. nov."),
+        ("Aus bus (Smith, 1900) Stat. Nov.", "Stat. Nov."),
+        ("Aus bus (Smith, 1900) Comb. Nov.", "Comb. Nov."),
+        ("Aus bus (Smith, 1900) stat. rev.", "stat. rev."),
+        ("Aus bus (Smith, 1900) [stat. rev.]", "stat. rev."),
+        ("Aus bus (Smith, 1900) (stat. nov.)", "stat. nov."),
+        (
+            "Aus bus (Smith, 1900) stat. et comb. nov.",
+            "stat. & comb. nov.",
+        ),
+        ("Aus bus (Smith, 1900), n. comb.", "n. comb."),
+        ("Aus bus (Smith, 1900), nov. comb.", "nov. comb."),
+        (
+            "Aus bus (Smith, 1900), comb. nov., stat. nov.",
+            "comb. nov., stat. nov.",
+        ),
+    ] {
+        assert_name(name)
+            .species("Aus", "bus")
+            .bas_authors(Some("1900"), &["Smith"])
+            .nom_note(note)
+            .nothing_else();
+    }
+    // before the author, where "stat" was an infraspecific epithet
+    assert_name("Aus bus stat. nov. Smith")
+        .species("Aus", "bus")
+        .comb_authors(None, &["Smith"])
+        .nom_note("stat. nov.")
+        .nothing_else();
+}
+
+#[test]
+fn a_list_of_notes() {
+    for (name, note) in [
+        (
+            "Abies alba Mill., nom. illeg., nom. superfl.",
+            "nom. illeg., nom. superfl.",
+        ),
+        (
+            "Abies alba Mill. nom. cons., typ. cons.",
+            "nom. cons., typ. cons.",
+        ),
+        (
+            "Abies alba Mill. gen. nov., sp. nov.",
+            "gen. nov., sp. nov.",
+        ),
+        ("Abies alba Mill., gen. et sp. nov.", "gen. & sp. nov."),
+        // the article of the Code the name is invalid under was an author "Art."
+        (
+            "Abies alba Mill., nom. inval. (Art. 36.1)",
+            "nom. inval. (Art. 36.1)",
+        ),
+        (
+            "Abies alba Mill., nom. inval., Art. 32.1",
+            "nom. inval., Art. 32.1",
+        ),
+        // the name replaced was a second author
+        (
+            "Abies alba Mill., nom. nov. pro Abies nigra",
+            "nom. nov. pro Abies nigra.",
+        ),
+        (
+            "Abies alba Mill., orth. var. of Abies alva",
+            "orth. var. of Abies alva.",
+        ),
+        (
+            "Abies alba Mill., sine descr. [nom. inval.]",
+            "sine descr. nom. inval.",
+        ),
+    ] {
+        assert_name(name)
+            .species("Abies", "alba")
+            .comb_authors(None, &["Mill."])
+            .nom_note(note)
+            .nothing_else();
+    }
+}
+
+/// With no comma before `non`, as IPNI writes it, the author of the homonym was one of the name.
+#[test]
+fn a_taxonomic_note_after_a_nomenclatural_one() {
+    for (name, nom, sensu) in [
+        (
+            "Abies alba Mill., nom. illeg. non L.",
+            "nom. illeg.",
+            "non L.",
+        ),
+        (
+            "Abies alba Mill. nom. illeg. non Mill. 1768",
+            "nom. illeg.",
+            "non Mill. 1768",
+        ),
+        (
+            "Abies alba Mill. nom. nud. sensu Smith",
+            "nom. nud.",
+            "sensu Smith",
+        ),
+        (
+            "Abies alba Mill., nom. illeg. [non L.]",
+            "nom. illeg.",
+            "non L.",
+        ),
+    ] {
+        assert_name(name)
+            .species("Abies", "alba")
+            .comb_authors(None, &["Mill."])
+            .nom_note(nom)
+            .sensu(sensu)
+            .nothing_else();
+    }
+    assert_name("Aus bus (Smith) comb. nov. non Jones")
+        .species("Aus", "bus")
+        .bas_authors(None, &["Smith"])
+        .nom_note("comb. nov.")
+        .sensu("non Jones")
+        .nothing_else();
+}
+
+/// Orth describes snail-killing flies; his name in the bracket of a basionym was a note (#222).
+#[test]
+fn surnames_like_a_note() {
+    assert_name("Pherbellia bus (Orth, 1978)")
+        .species("Pherbellia", "bus")
+        .bas_authors(Some("1978"), &["Orth"])
+        .nothing_else();
+    assert_name("Pherbellia bus (Orth et al., 1978)")
+        .species("Pherbellia", "bus")
+        .bas_authors(Some("1978"), &["Orth", "al."])
+        .nothing_else();
+    // the initials of an author, not "s.s.", sensu stricto
+    assert_name("Aus bus SS Rao, 1950")
+        .species("Aus", "bus")
+        .comb_authors(Some("1950"), &["SS Rao"])
+        .nothing_else();
+}

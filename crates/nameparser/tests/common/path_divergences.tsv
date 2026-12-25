@@ -54,3 +54,7 @@ nosplit	Coccomyces "lignicola" ined.				-	structural: without its note the quote
 nosplit	Galium aparine L. coll.				-	structural: the aggregate marker follows the author
 nosplit	Rumex acetosella L. coll				-	structural: the aggregate marker follows the author
 nosplit	Galium aparine L. aggr.				-	structural: the aggregate marker follows the author
+nosplit	Aus (Bus) Smith, subgen. nov.				-	structural: only the note in the name string tells the rank
+nosplit	Ausinae Smith, subfam. nov.				-	structural: only the note in the name string tells the rank
+redundant	Heliconius timareta subsp. nov.				combinationAuthorship	structural: "nov." opening the authorship column is no note on the rank before it
+separate	Heliconius timareta subsp. nov.				combinationAuthorship,nomenclaturalNote	structural: "nov." opening the authorship column is no note on the rank before it

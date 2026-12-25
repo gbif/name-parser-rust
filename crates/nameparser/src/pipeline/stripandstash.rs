@@ -144,6 +144,7 @@ pub(crate) fn run(ctx: &mut ParseContext) {
     s = strip_sic_and_corrig(ctx, s);
     s = stash_synonym_bracket(ctx, s);
     s = strip_quoted_spelling_variant(ctx, s);
+    s = strip_status_notes(ctx, s);
     s = strip_bracketed_nom_note(ctx, s);
     s = strip_nom_note(ctx, s);
     s = strip_not_validly_published(ctx, s);
@@ -4440,15 +4441,19 @@ static SPACE_AROUND_DOT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u:\s
 /// in Java here (no `UNICODE_CHARACTER_CLASS`) -> spelled out as `[0-9]` (`fancy_regex`
 /// has no ASCII mode); `\p{L}` always Unicode.
 static DOT_BEFORE_ALNUM: LazyLock<FancyRegex> =
-    LazyLock::new(|| FancyRegex::new(r"\.(?=[\p{L}0-9])").unwrap());
+    LazyLock::new(|| FancyRegex::new(r"\.(?=[\p{L}(\[]|(?<!\d\.)\d)").unwrap());
 
 /// Java SPACE_AROUND_AMP (StripAndStash.java:294): `\s*&\s*`, no flags. Whole-wrap.
 static SPACE_AROUND_AMP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u:\s*&\s*)").unwrap());
 
-/// Java `FULL_WORD_NOM_NOTES` (StripAndStash.java:406-407): `Set.of("correct", "error")`
+/// Java `FULL_WORD_NOM_NOTES` (StripAndStash.java:406-407): `Set.of("correct", "error")`, and "forma nova"
 /// — suffix words that are complete English/Latin forms; a nomenclatural note ending in
 /// one of these (lower-cased) does NOT get a trailing dot appended.
-const FULL_WORD_NOM_NOTES: &[&str] = &["correct", "error"];
+const FULL_WORD_NOM_NOTES: &[&str] = &["correct", "error", "nova", "novum", "novus"];
+
+/// A note ending in the article of the Code it rests on: `nom. inval., Art. 36.1`.
+static ARTICLE_CITED: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)(?-u:\b)(?:arts?\.|arts)(?-u:\s*)\d[^a-z]*$").unwrap());
 
 /// Java `StripAndStash.normaliseNomNote` (StripAndStash.java:373-402). Canonical form for
 /// nomenclatural notes, shared by `strip_bracketed_nom_note` (step 29) and
@@ -4472,7 +4477,7 @@ fn normalise_nom_note(raw: &str) -> String {
         }
         return java_trim(&s).to_string();
     }
-    if !s.is_empty() && !s.ends_with('.') {
+    if !s.is_empty() && !s.ends_with(['.', ')']) && !ARTICLE_CITED.is_match(&s) {
         let last_word = match s.rfind(' ') {
             Some(idx) => &s[idx + 1..],
             None => s.as_str(),
@@ -4519,6 +4524,147 @@ fn strip_quoted_spelling_variant(ctx: &mut ParseContext, s: String) -> String {
     java_trim(before).to_string()
 }
 
+/// Ranks and other words a nova or status note is made of, without their dot.
+const NOTE_WORD: &str = "(?:comb|stat|status|nom|gen|subgen|subg|sp|spec|subsp|subspec|ssp|var|subvar|form|forma|fam|subfam|superfam|trib|subtrib|ord|sect|subsect|ser)";
+
+/// One or more notes at the end of the name, a list with commas or not (group 1), perhaps in
+/// brackets: `subsp. nov.`, `stat. rev.`, `stat. et comb. nov.`, `n. comb.`, `gen. nov., sp. nov.`,
+/// `nom. illeg., nom. superfl.`, `f. nov.`
+static STATUS_NOTES: LazyLock<Regex> = LazyLock::new(|| {
+    const NEW: &str = r"(?:(?i:nova|novum|novus|nov|revived|revivisc|rev)|n)";
+    let dot = r"(?:\.(?-u:\s*)|(?-u:\s+))";
+    let unit = format!(
+        concat!(
+            r"(?:(?:(?i:{W})|f\.){dot}(?:(?:et|&|and)(?-u:\s+)(?:(?i:{W})|f\.){dot})*{NEW}(?-u:\b)\.?",
+            r"|(?:nov|n)\.(?-u:\s*)(?:{W})(?-u:\b)\.?",
+            r"|(?:nom|nomen|orth|typ)(?:{dot}(?:et(?-u:\s+)(?:nom|orth|typ){dot})?[a-z]{{3,}}\.?))",
+        ),
+        W = NOTE_WORD,
+        dot = dot,
+        NEW = NEW,
+    );
+    Regex::new(&format!(
+        r"(?:^|(?-u:[\s,;]+))[\[(]?({unit}(?:(?-u:\s*[,;]\s*|\s+(?:et|&|and)\s+|\s+){unit})*)[\])]?(?-u:\s*)$"
+    ))
+    .unwrap()
+});
+
+/// What [`NOM_NOTE`] does not know, or only one at a time: any other note is left to it.
+static NEW_STATUS_NOTE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?-u:\b)(?i:stat|status|subgen|subg|subsp|subspec|ssp|subvar|forma|subfam|superfam|trib|subtrib|ord|sect|subsect|ser)(?-u:\b)|(?-u:\b)f\.|(?-u:\b)n(?:ov)?\.(?-u:\s*)(?:comb|nom)|N(?:ov|OV)|(?i:rev)|[,;]|(?-u:\b)(?:et|&|and)(?-u:\s+)(?:sp|spec)(?-u:\b)",
+    )
+    .unwrap()
+});
+
+/// The last note of a [`STATUS_NOTES`] list that names a rank (group 1).
+static NOTE_RANK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?:^|n\.(?-u:\s*))(gen|subgen|subg|subfam|superfam|fam|trib|subtrib|ord|subsp|subspec|ssp|subvar|var|forma|f)\.?(?:(?-u:\s+)n(?:ov[a-z]*)?\.?)?$").unwrap()
+});
+
+/// Splits [`STATUS_NOTES`] off the end of `s`: the text before them and the notes.
+fn split_status_notes(s: &str) -> Option<(&str, &str)> {
+    let caps = STATUS_NOTES.captures(s)?;
+    let notes = caps.get(1).unwrap().as_str();
+    if !NEW_STATUS_NOTE.is_match(notes) {
+        return None;
+    }
+    let before = java_trim(&s[..caps.get(0).unwrap().start()]);
+    Some((before.trim_end_matches([',', ';']), notes))
+}
+
+/// A binomial with its author or none, no infraspecific epithet: what a `subsp. nov.` after it
+/// names has none yet.
+static BARE_BINOMIAL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^\p{Lu}\p{Ll}+(?-u:\s+)(?:\(\p{Lu}\p{Ll}+\)(?-u:\s+))?\p{Ll}[\p{Ll}\-]+(?:(?-u:\s+)[(\p{Lu}][^\p{Ll}]*(?:\p{Ll}[^\s]*)?.*)?$")
+        .unwrap()
+});
+
+/// A rank marker or an epithet after the author of the species.
+static INFRASPECIFIC_PART: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?-u:\s)(?:subsp|ssp|var|subvar|f|fo|forma|ab|morph|natio)\.?(?-u:\s+)\p{Ll}{2}")
+        .unwrap()
+});
+
+/// A genus (group 1), its subgenus in brackets (group 2) and an author (group 3).
+static SUBGENUS_WITH_AUTHOR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\p{Lu}\p{Ll}+)(?-u:\s+)\((\p{Lu}\p{Ll}+)\)((?-u:\s+)[(\p{Lu}].*)?$").unwrap()
+});
+
+/// The notes on a new rank or status that [`strip_nom_note`] did not know. `Aus bus subsp. cus
+/// Smith, 1990, subsp. nov.` lost its epithet to `nov`; `Smith stat. rev.` was the author `Smith
+/// stat.`; a list with commas went to `unparsed`. The new subspecies of a binomial, `Heliconius
+/// timareta subsp. nov.`, is not named yet: an informal name, as `Abies sp. nov.` is.
+fn strip_status_notes(ctx: &mut ParseContext, s: String) -> String {
+    let Some((before, notes)) = split_status_notes(&s) else {
+        return s;
+    };
+    if before.is_empty() {
+        return s;
+    }
+    let single = NOTE_RANK
+        .captures(notes)
+        .filter(|_| !notes.contains([',', '&']) && !notes.contains(" et "))
+        .map(|c| c[1].to_string());
+    // "ssp. n." of an unnamed subspecies is its designation, as in `strip_nom_note`
+    let infraspecific = single.as_deref().filter(|r| {
+        matches!(
+            *r,
+            "subsp" | "subspec" | "ssp" | "var" | "subvar" | "forma" | "f"
+        )
+    });
+    let unnamed = infraspecific.is_some()
+        && BARE_BINOMIAL.is_match(before)
+        && !INFRASPECIFIC_PART.is_match(before);
+    if unnamed && NOVA_ABBREVIATED.is_match(notes) {
+        return s;
+    }
+    ctx.name.add_nomenclatural_note(&normalise_nom_note(notes));
+    if let (true, Some(rank)) = (unnamed, infraspecific) {
+        // not "f.", which behind an author is the son: "L. f."
+        return match rank {
+            "f" => format!("{before} forma"),
+            _ => format!("{before} {rank}."),
+        };
+    }
+    let uninomial = before
+        .split_whitespace()
+        .nth(1)
+        .is_none_or(|w| w.starts_with(|c: char| c.is_uppercase() || c == '('));
+    if ctx.name.rank == Rank::Unranked && uninomial {
+        match single.as_deref() {
+            Some("subgen" | "subg") => {
+                if let Some(caps) = SUBGENUS_WITH_AUTHOR.captures(before) {
+                    let author = caps.get(3).map_or("", |a| a.as_str());
+                    return format!("{} subgen. {}{author}", &caps[1], &caps[2]);
+                }
+            }
+            Some("gen") => ctx.name.rank = Rank::Genus,
+            Some("fam") => ctx.name.rank = Rank::Family,
+            Some("subfam") => ctx.name.rank = Rank::Subfamily,
+            Some("superfam") => ctx.name.rank = Rank::Superfamily,
+            Some("trib") => ctx.name.rank = Rank::Tribe,
+            Some("subtrib") => ctx.name.rank = Rank::Subtribe,
+            Some("ord") => ctx.name.rank = Rank::Order,
+            _ => {}
+        }
+    }
+    before.to_string()
+}
+
+/// A surname like the first word of a note, and not one: `(Orth, 1978)`, `(Orth et al., 1978)`,
+/// `(Comb)`. The bracket is a basionym's (#222 for one without it).
+static NOTE_LIKE_SURNAME: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:Orth|Comb|Nom|Typ)(?:$|(?-u:[\s,]+)(?:\d|&|et(?-u:\b)|and(?-u:\b)|\p{Lu})|(?-u:\s*)&)").unwrap()
+});
+
+/// The first [`BRACKETED_NOM_NOTE`] of `s` that is no surname in a basionym's bracket.
+fn find_bracketed_nom_note(s: &str) -> Option<regex::Captures<'_>> {
+    BRACKETED_NOM_NOTE
+        .captures(s)
+        .filter(|caps| !NOTE_LIKE_SURNAME.is_match(java_trim(&caps[1])))
+}
+
 /// Java BRACKETED_NOM_NOTE (StripAndStash.java:61-63):
 /// `\s*[\[\(]\s*((?:nom|comb|orth|typ)\b[^\]\)]*)[\]\)]\s*$`, `Pattern.CASE_INSENSITIVE`, plus the
 /// spelled-out "nomen" (`SCHLEGEL 1826 (nomen nudum)`, which Java read as an author).
@@ -4533,19 +4679,18 @@ static BRACKETED_NOM_NOTE: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Java `StripAndStash.stripBracketedNomNote` (StripAndStash.java:1140-1150). A trailing
 /// bracketed/parenthesised nom-note ("[nom. et typ. cons.]", "(nom. nud.)",
-/// "[orth. error]") OVERWRITES `nomenclaturalNote` — Java calls the plain setter here
-/// (`ctx.name.setNomenclaturalNote(...)`, no null-check/append), UNLIKE `strip_nom_note`
-/// (step 30, later in run-order) which appends. Also strips at most ONE trailing comma
+/// "[orth. error]") is appended to `nomenclaturalNote`, which a step before this one may have set
+/// (Java, without such a step, called the plain setter). Also strips at most ONE trailing comma
 /// left dangling before the bracket — a single `if`, not the `while` loop
 /// `stash_synonym_bracket` uses.
 fn strip_bracketed_nom_note(ctx: &mut ParseContext, s: String) -> String {
-    if let Some(caps) = BRACKETED_NOM_NOTE.captures(&s) {
+    if let Some(caps) = find_bracketed_nom_note(&s) {
         let raw = java_trim(caps.get(1).unwrap().as_str()).to_string();
         // "U. Braun (ined.)": unpublished, as the unbracketed "ined." is
         if MANUSCRIPT_KEYWORD.is_match(&raw) {
             ctx.name.manuscript = true;
         }
-        ctx.name.nomenclatural_note = Some(normalise_nom_note(&raw));
+        ctx.name.add_nomenclatural_note(&normalise_nom_note(&raw));
         let match_start = caps.get(0).unwrap().start();
         let mut kept = java_trim(&s[..match_start]).to_string();
         if kept.ends_with(',') {
@@ -4599,12 +4744,14 @@ static NOM_NOTE: LazyLock<FancyRegex> = LazyLock::new(|| {
     FancyRegex::new(concat!(
         r"(?:\s+|(?<=,))(",
         r"(?i:nomen\s+(?:nudum|novum|dubium|oblitum|illegitimum|invalidum|conservandum|rejiciendum|protectum|inquirendum)\b\.?)",
-        r"|(?!Orth(?![.\p{L}]|\s+[a-z]))(?i:nom|comb|orth|nomen)\b\.?(?:(?!\s+in\s+\p{Lu})[\s.&]*[a-z][a-z.]*)*+",
+        r"|(?!(?:Orth|Comb|Nom)(?![.\p{L}]|\s+[a-z]))(?i:nom|comb|orth|nomen)\b\.?(?:(?!\s+(?:in\s+\p{Lu}|(?:non|nec|sensu|sec|fide|emend|ex|for|of|vs|pro(?!\s+(?:parte|p)\b))\b))[\s.&]*[a-z][a-z.]*)*+",
+        r"(?:\s+(?:pro|for|of|vs\.?)\s+(?!parte\b)\p{Lu}.*|,?\s*\(?(?:IC[BZ]?N\s+)?(?i:arts?\.|arts)\s*\d[\d.]*(?:\([a-z0-9]\))?(?:\s*(?:,|&|et|and)\s*\d[\d.]*)*\)?)?",
         r"|(?i:sp|spec|gen|fam|var|form)\b\.?\s*(?i:nov)\b\.?(?:,?\s+ined\b\.?)?(?:\s+(?i:sp|spec|gen|fam|var|form)\b\.?\s*(?i:nov)\b\.?(?:,?\s+ined\b\.?)?)*",
         r"|(?i:nov)\b\.?\s+(?i:sp|spec|gen|fam|var|form)\b\.?",
         r"|(?:sp|gen|subsp|ssp)\.\s*n\b\.?|n\.\s*(?:sp|gen|subsp|ssp)\b\.?|nsp\b\.?",
+        r"|stat\.\s*(?:(?:et|&)\s+comb\.\s*)?(?:nov|rev)\b\.?",
         r"|(?:in\s+obs\b\.?,?\s*)?pro\s+syn\b\.?",
-        r")\s*(?=$|,?\s*\d{4}\b|,\s*non(?:n\.?)?\b|,\s*nec\b|,\s*emend\b|,\s*sensu\b|,\s*auctt?\b|,\s*fide\b|\s+in\s+\p{Lu}|\s+\(.*\)\s*\.?\s*$|,?\s+\p{Lu})",
+        r")\s*(?=$|,?\s*\d{4}\b|,\s*non(?:n\.?)?\b|,\s*nec\b|,\s*emend\b|,\s*sensu\b|,\s*auctt?\b|,\s*fide\b|\s+(?:non|nec|sensu|sec|fide|emend|ex)\b|\s+\[|\s+in\s+\p{Lu}|\s+\(.*\)\s*\.?\s*$|,?\s+\p{Lu})",
     ))
     .unwrap()
 });
@@ -5779,7 +5926,7 @@ static TAX_NOTE: LazyLock<Regex> = LazyLock::new(|| {
         r"|according(?-u:\s+)to(?-u:\s+)\p{Lu}.*",
         r"|excl\.(?-u:\s+).*",
         r"|incl\.(?-u:\s+).*",
-        r"|ss\b\.?(?-u:\s+).*",
+        r"|(?-i:ss)\b\.?(?-u:\s+).*",
         r"|(?-i:s\.(?-u:\s*)(?:l|st|str|stricto|restr|lat|lato|latiss|latissimo|ampl)\.?|sl\.?)",
         r"|(?-i:s\.(?-u:\s*)(?:(?:auct|ss\.|\p{Lu}).*)?)",
         r"|(?-i:sens\.(?-u:\s*)(?:str|lat|l|ampl)\.?)",
@@ -8240,7 +8387,11 @@ pub(crate) fn strip_authorship_markers(authorship: &str, name: &mut ParsedName) 
 
     // Bracketed nom-notes "(nom. nud.)"/"[nom. cons.]" in the auxiliary authorship —
     // extract into nomenclaturalNote and drop from the string before tokenisation.
-    if let Some(caps) = BRACKETED_NOM_NOTE.captures(&s) {
+    if let Some((before, notes)) = split_status_notes(&s) {
+        name.add_nomenclatural_note(&normalise_nom_note(notes));
+        s = before.to_string();
+    }
+    if let Some(caps) = find_bracketed_nom_note(&s) {
         let raw = java_trim(caps.get(1).unwrap().as_str()).to_string();
         if MANUSCRIPT_KEYWORD.is_match(&raw) {
             name.manuscript = true;
@@ -9721,7 +9872,7 @@ mod tests {
     }
 
     #[test]
-    fn bracketed_nom_illeg_note_overwrites_nomenclatural_note() {
+    fn bracketed_nom_illeg_note_is_stashed() {
         let mut c = ctx("x");
         let out =
             strip_bracketed_nom_note(&mut c, "Barbula obscura Sull. (nom. illeg.)".to_string());
@@ -9730,15 +9881,16 @@ mod tests {
     }
 
     #[test]
-    fn preexisting_note_is_overwritten_not_appended() {
-        // Java calls the plain setter here (no null-check) — an already-populated note
-        // (as could happen via a directly-constructed ParsedName, or a future reordering)
-        // must be REPLACED, not appended to, unlike `strip_nom_note` (step 30).
+    fn preexisting_note_is_kept() {
+        // "Smith, sine descr. [nom. inval.]": a step before this one has set a note already
         let mut c = ctx("x");
         c.name.nomenclatural_note = Some("existing".to_string());
         let out = strip_bracketed_nom_note(&mut c, "Foo bar (nom. nud.)".to_string());
         assert_eq!(out, "Foo bar");
-        assert_eq!(c.name.nomenclatural_note, Some("nom. nud.".to_string()));
+        assert_eq!(
+            c.name.nomenclatural_note,
+            Some("existing nom. nud.".to_string())
+        );
     }
 
     #[test]
