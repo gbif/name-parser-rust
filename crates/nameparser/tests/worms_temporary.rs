@@ -559,6 +559,24 @@ fn letter_ahead_of_a_real_epithet_is_not_a_designation() {
         .species("Xestia", "c-nigrum")
         .bas_authors(Some("1758"), &["Linnaeus"])
         .nothing_else();
+    // the species epithet of a subspecies cut short
+    for (name, genus, letter, epithet) in [
+        ("Corvus c. cornix Linnaeus, 1758", "Corvus", "c", "cornix"),
+        ("Motacilla a alba Linnaeus, 1758", "Motacilla", "a", "alba"),
+        (
+            "Passer d. domesticus Linnaeus, 1758",
+            "Passer",
+            "d",
+            "domesticus",
+        ),
+        ("Parus m. major Linnaeus, 1758", "Parus", "m", "major"),
+    ] {
+        assert_name(name)
+            .infra_species(genus, letter, Rank::InfraspecificName, epithet)
+            .comb_authors(Some("1758"), &["Linnaeus"])
+            .warning(&[warnings::SINGLE_LETTER])
+            .nothing_else();
+    }
     // a rank or a hybrid sign
     assert_name("Agaricus campestris v. alba Fr.")
         .infra_species("Agaricus", "campestris", Rank::Variety, "alba")

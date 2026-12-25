@@ -541,14 +541,18 @@ pub fn find_boundary(tokens: &[Token], ctx: &ParseContext) -> usize {
                 // designation (`Collettea a Blazewicz-Paszkowycz & Larsen, 2005`): no
                 // species-group name has a single letter (ICZN Art. 11.9.1), and reading `a` as an
                 // author particle swallowed it into the authorship. The abbreviated particles
-                // `v` (von), `d` (de) and `y` stay particles: `Micropleura v Linstow, 1906`.
+                // `v` (von), `d` (de) and `y` stay particles: `Micropleura v Linstow, 1906`. Before
+                // the marker of an unranked name every letter is the species epithet cut short,
+                // `Passer d. domesticus`, see `stripandstash::repair_letter_epithet`.
                 if after_genus
                     && !have_epithet
                     && w.chars().count() == 1
                     && starts_lower(t)
-                    && !matches!(w, "v" | "d" | "y")
-                    && (i + 1 == n
-                        || (tokens[i + 1].kind == TokenKind::Word && starts_upper(&tokens[i + 1])))
+                    && (is_letter_before_marker(tokens, i)
+                        || (!matches!(w, "v" | "d" | "y")
+                            && (i + 1 == n
+                                || (tokens[i + 1].kind == TokenKind::Word
+                                    && starts_upper(&tokens[i + 1])))))
                 {
                     name_words += 1;
                     have_epithet = true;
@@ -999,7 +1003,7 @@ fn is_weak_particle_before_surname(tokens: &[Token], i: usize) -> bool {
 /// Java call site's `afterAuthor > i` test (see [`mid_name_author_end`]'s doc comment).
 fn consume_mid_name_author(tokens: &[Token], from: usize) -> Option<usize> {
     let n = tokens.len();
-    if from >= n {
+    if from >= n || is_letter_before_marker(tokens, from) {
         return None;
     }
     let first = &tokens[from];
@@ -1035,6 +1039,14 @@ fn consume_mid_name_author(tokens: &[Token], from: usize) -> Option<usize> {
         return None;
     }
     None
+}
+
+/// A lower-case letter right before the marker of an unranked infraspecific name.
+fn is_letter_before_marker(tokens: &[Token], i: usize) -> bool {
+    tokens[i].kind == TokenKind::Word
+        && tokens[i].text.len() == 1
+        && starts_lower(&tokens[i])
+        && tokens.get(i + 1).is_some_and(|t| t.text == "infrasp")
 }
 
 /// Lower-case words that open a note or a citation after an author, never an epithet.

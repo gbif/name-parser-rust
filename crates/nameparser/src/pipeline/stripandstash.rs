@@ -54,7 +54,7 @@ use unicode_normalization::UnicodeNormalization;
 /// doc.
 pub(crate) fn run(ctx: &mut ParseContext) {
     let mut s = ctx.working.clone();
-    s = hyphenate_letter_epithet(s);
+    s = repair_letter_epithet(s);
     s = repair_citation_shapes(ctx, s);
     s = stash_trailing_identifier(ctx, s);
     s = close_bracket_after_year(ctx, s);
@@ -395,53 +395,61 @@ static LETTER_EPITHET_COLOUR: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// Puts the hyphen of a [`LETTER_EPITHET`] back. The letter was the epithet, `nigrum` an infraspecific
-/// one or the author. A letter that stands for something else is taken only before a colour or a mark:
-/// a capital, one that numbers a variety (`a`, `b`), or a dotted one that is a rank (`f. alba`), as a
-/// hybrid's `x` never. Rust-only.
-fn hyphenate_letter_epithet(s: String) -> String {
+/// one or the author. Only before a colour or a mark that does not begin with the letter: in lists of
+/// subspecies it is the species epithet cut short, `Corvus c. cornix`, `Passer d domesticus`, and what
+/// follows the infraspecific epithet, which was read as the author. Not `f. alba`, a form, nor `x`, a
+/// hybrid sign. Rust-only.
+fn repair_letter_epithet(s: String) -> String {
     let Some(caps) = LETTER_EPITHET.captures(&s) else {
         return s;
     };
-    let (letter, dotted, word) = (&caps[2], caps[3].starts_with('.'), &caps[4]);
-    let colour = LETTER_EPITHET_COLOUR.is_match(word);
-    let epithet = match letter {
-        "x" | "X" => false,
-        "a" | "b" | "f" | "m" | "v" | "s" | "t" if dotted => false,
-        "a" | "b" => colour,
-        _ if letter.starts_with(char::is_uppercase) => colour,
-        _ => {
-            colour
-                || !(dotted
-                    || token::is_particle(word)
-                    || is_rank_marker_word(word)
-                    || matches!(
-                        word,
-                        "strain"
-                            | "isolate"
-                            | "clone"
-                            | "type"
-                            | "group"
-                            | "complex"
-                            | "species"
-                            | "clade"
-                            | "lineage"
-                            | "race"
-                            | "auct"
-                            | "auctt"
-                            | "auctorum"
-                            | "sensu"
-                            | "non"
-                            | "emend"
-                            | "form"
-                            | "morph"
-                    ))
-        }
-    };
-    if !epithet {
+    let (genus, letter, word) = (&caps[1], &caps[2], &caps[4]);
+    let dotted = caps[3].starts_with('.');
+    let tail = caps.get(5).map_or("", |m| m.as_str());
+    let small = letter.to_lowercase();
+    if small == "x" || small == "f" {
         return s;
     }
-    let tail = caps.get(5).map_or("", |m| m.as_str());
-    format!("{}{}-{word}{tail}", &caps[1], letter.to_lowercase())
+    let rank = dotted && matches!(small.as_str(), "a" | "b" | "m" | "v" | "s" | "t");
+    if !rank && !word.starts_with(&small) && LETTER_EPITHET_COLOUR.is_match(word) {
+        return format!("{genus}{small}-{word}{tail}");
+    }
+    let no_epithet = token::is_particle(word)
+        || is_rank_marker_word(word)
+        || MISSING_GENUS_NOTE_KEYWORD.is_match(word)
+        || matches!(
+            word,
+            "strain"
+                | "isolate"
+                | "clone"
+                | "type"
+                | "group"
+                | "complex"
+                | "species"
+                | "clade"
+                | "lineage"
+                | "race"
+                | "auctorum"
+                | "form"
+                | "morph"
+                | "comb"
+                | "nomen"
+                | "name"
+                | "stat"
+                | "status"
+                | "parte"
+                | "lato"
+                | "stricto"
+                | "strictu"
+                | "ampl"
+                | "litt"
+                | "litteris"
+                | "genus"
+        );
+    if letter != small || no_epithet || caps[3].ends_with('-') {
+        return s;
+    }
+    format!("{genus}{small} infrasp. {word}{tail}")
 }
 
 /// `ap.` for `apud` between two authors: `Maxim. ap. Syr.`.
