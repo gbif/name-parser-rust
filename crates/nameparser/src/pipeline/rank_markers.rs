@@ -85,6 +85,19 @@ static INFRASPECIFIC: LazyLock<HashMap<&'static str, Rank>> = LazyLock::new(|| {
         ("aberration", Rank::Aberration),
         ("strain", Rank::Strain),
         ("str", Rank::Strain),
+        // Rust-only: ranks written out in full, and markers the formatter writes itself
+        ("subspecies", Rank::Subspecies),
+        ("varietas", Rank::Variety),
+        ("supervar", Rank::Supervariety),
+        ("supervarietas", Rank::Supervariety),
+        ("subvarietas", Rank::Subvariety),
+        ("subvariety", Rank::Subvariety),
+        ("convarietas", Rank::Convariety),
+        ("convariety", Rank::Convariety),
+        ("superf", Rank::Superform),
+        ("superforma", Rank::Superform),
+        ("subform", Rank::Subform),
+        ("chemovar", Rank::Chemovar),
         // Rust-only: rarer botanical markers, and the "sssp." typo of "ssp."
         ("sssp", Rank::Subspecies),
         ("lusus", Rank::Lusus),
@@ -138,6 +151,21 @@ static INFRAGENERIC: LazyLock<HashMap<&'static str, Rank>> = LazyLock::new(|| {
         ("suprasect", Rank::SupersectionBotany),
         ("ser", Rank::SeriesBotany),
         ("subser", Rank::SubseriesBotany),
+        // Rust-only: written out in full, as the ICN does (Art. 21.1: "Costus subg. Metacostus",
+        // "subgenus, sectio, series"), and the markers the formatter writes for the others
+        ("subgenus", Rank::Subgenus),
+        ("sectio", Rank::SectionBotany),
+        ("section", Rank::SectionBotany),
+        ("subsectio", Rank::SubsectionBotany),
+        ("subsection", Rank::SubsectionBotany),
+        ("supersectio", Rank::SupersectionBotany),
+        ("supersection", Rank::SupersectionBotany),
+        ("series", Rank::SeriesBotany),
+        ("subseries", Rank::SubseriesBotany),
+        ("superser", Rank::SuperseriesBotany),
+        ("supraser", Rank::SuperseriesBotany),
+        ("superseries", Rank::SuperseriesBotany),
+        ("infragen", Rank::InfragenericName),
         // Rust-only: Fries's tribus within a genus ("Agaricus tr. Hypholoma"), and an unranked
         // infrageneric name ("Hieracium unr. Verbasciformia")
         ("tr", Rank::InfragenericName),
@@ -162,6 +190,30 @@ pub fn is_made_up_rank(word: &str) -> bool {
     let w = word.to_lowercase();
     let w = w.strip_prefix("notho").unwrap_or(&w);
     MADE_UP_RANKS.contains(&w)
+}
+
+/// An infrageneric rank written out in full ("series", "subgenus") or one only the formatter or
+/// ICN Art. H.3.1 abbreviates ("superser", "nsect"): a word that may stand where an epithet does.
+pub fn is_written_out_infrageneric(word: &str) -> bool {
+    let w = word.to_lowercase();
+    matches!(
+        w.strip_prefix("notho").unwrap_or(&w),
+        "subgenus"
+            | "sectio"
+            | "section"
+            | "subsectio"
+            | "subsection"
+            | "supersectio"
+            | "supersection"
+            | "series"
+            | "subseries"
+            | "superser"
+            | "supraser"
+            | "superseries"
+            | "infragen"
+    ) || w
+        .strip_prefix('n')
+        .is_some_and(|rest| INFRAGENERIC.contains_key(rest))
 }
 
 /// A marker only once the species epithet is there: right after the genus "m." and "r." are the
@@ -268,6 +320,10 @@ pub fn match_infrageneric_allow_notho(word: &str) -> Option<(Rank, bool)> {
             return Some((r, true));
         }
     }
+    // the short form of ICN H.3.1: "Ptilostemon nsect. Platon"
+    if let Some(&r) = w.strip_prefix('n').and_then(|rest| INFRAGENERIC.get(rest)) {
+        return Some((r, true));
+    }
     INFRAGENERIC.get(w.as_str()).map(|&r| (r, false))
 }
 
@@ -283,6 +339,10 @@ pub fn match_infrageneric_allow_notho(word: &str) -> Option<(Rank, bool)> {
 /// to map — see the doc comment on [`match_infrageneric_allow_notho`] for the same point).
 pub fn match_infraspecific_allow_notho(word: &str) -> Option<(Rank, bool)> {
     let w = word.to_lowercase();
+    // ICN Art. H.12.2: a name published at the rank of nothomorph is that of a variety
+    if matches!(w.as_str(), "nothomorph" | "nothomorpha" | "nothom" | "nm") {
+        return Some((Rank::Variety, true));
+    }
     if let Some(rest) = w.strip_prefix("notho") {
         if let Some(&r) = INFRASPECIFIC.get(rest) {
             return Some((r, true));
@@ -382,7 +442,7 @@ mod tests {
     }
 
     #[test]
-    fn short_n_prefix_is_infraspecific_only_and_notho_flagged() {
+    fn short_n_prefix_is_notho_flagged() {
         // "nvar" (short "n" prefix, no full "notho") == "nothovar" per Java's own comment.
         assert_eq!(
             match_infraspecific_allow_notho("nvar"),
@@ -392,9 +452,11 @@ mod tests {
             match_infraspecific_allow_notho("nf"),
             Some((Rank::Form, true))
         );
-        // The infrageneric matcher has no such short-prefix fallback (Java only implements
-        // it on `matchInfraspecificAllowNotho`) — "nsect" is simply not a marker at all.
-        assert_eq!(match_infrageneric_allow_notho("nsect"), None);
+        // ICN Art. H.3.1 allows it at any rank; Java only had it for the infraspecific ones
+        assert_eq!(
+            match_infrageneric_allow_notho("nsect"),
+            Some((Rank::SectionBotany, true))
+        );
     }
 
     #[test]

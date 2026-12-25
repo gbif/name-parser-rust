@@ -642,8 +642,16 @@ pub fn find_boundary(tokens: &[Token], ctx: &ParseContext) -> usize {
             // like "CHIONE ELEVATA".
             if genus_all_caps && after_genus && t.text.chars().count() > 1 && is_all_upper(&t.text)
             {
-                let is_abbrev = i + 1 < n && tokens[i + 1].kind == TokenKind::Dot;
-                if !is_abbrev {
+                // nor by a year or a second author, which follow an author only: "FELIS CATUS
+                // LINNAEUS, 1758", "FELIS CATUS SMITH & JONES". A comma before a word may as well
+                // set the epithet apart from its author: "CHIONE ELEVATA, SAY 1822"
+                let year_at = |k: usize| has_year_token(tokens, k, (k + 1).min(n));
+                let is_author = tokens.get(i + 1).is_some_and(|next| match next.kind {
+                    TokenKind::Dot | TokenKind::Ampersand => true,
+                    TokenKind::Comma => year_at(i + 2),
+                    _ => next.text.eq_ignore_ascii_case("et") || year_at(i + 1),
+                });
+                if !is_author {
                     name_words += 1;
                     have_epithet = true;
                     after_subgenus = false;
@@ -1213,7 +1221,7 @@ pub(crate) fn unmarked_infraspecific_after_author(tokens: &[Token], from: usize)
     (epithet && (author_follows || autonym)).then_some(j)
 }
 
-/// The marker word "ser" or "subser" at `i` — real epithets too — is undotted and followed by an
+/// The marker word "ser" or "subser" at `i`, or one written out — real epithets too — is undotted and followed by an
 /// author with a year, or by nothing at all: a species epithet, not the botanical rank ("Serina
 /// ser Gredler, 1898", "Serina subser Gredler, 1898" — snails; "Serina ser" with its authorship
 /// given apart). A made-up rank ("grex", "genitor") is an epithet unless a whole capitalised word
@@ -1243,7 +1251,18 @@ pub(crate) fn is_epithet_before_dated_author(
             || has_year_token(tokens, k, tokens.len())
             || ctx.name.published_in_year.is_some();
     }
-    if !matches!(tokens[i].text.as_str(), "ser" | "subser") {
+    let written_out = rank_markers::is_written_out_infrageneric(&tokens[i].text);
+    if written_out {
+        // a marker before its epithet only: "Aus series"
+        let dot = usize::from(tokens.get(i + 1).is_some_and(|t| t.kind == TokenKind::Dot));
+        if !tokens
+            .get(i + 1 + dot)
+            .is_some_and(|t| t.kind == TokenKind::Word && starts_upper(t))
+        {
+            return true;
+        }
+    }
+    if !written_out && !matches!(tokens[i].text.as_str(), "ser" | "subser") {
         return false;
     }
     if i + 1 == tokens.len() {

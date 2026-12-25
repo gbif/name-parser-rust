@@ -232,6 +232,9 @@ pub(crate) fn classify(ctx: &mut ParseContext, boundary: usize) {
                     }
                     None => raw,
                 }
+            } else if raw.chars().count() > 1 && is_all_upper_letters(&raw) {
+                // "QUERCUS (QUERCUS) ROBUR", as the genus
+                recover_case(&raw, true)
             } else {
                 raw
             };

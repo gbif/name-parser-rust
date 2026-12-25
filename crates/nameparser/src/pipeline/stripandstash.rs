@@ -58,6 +58,8 @@ pub(crate) fn run(ctx: &mut ParseContext) {
     s = close_bracket_after_year(ctx, s);
     s = repair_colon_diacritics(ctx, s);
     s = flag_uncertain_authorship(ctx, s);
+    s = lower_capitalised_rank(s);
+    s = keep_lowest_infrageneric(ctx, s);
     s = extract_generic_author(ctx, s);
     s = strip_quoted_monomial(ctx, s);
     s = apply_missing_genus_placeholder(ctx, s);
@@ -70,6 +72,7 @@ pub(crate) fn run(ctx: &mut ParseContext) {
     s = strip_rank_lineage(ctx, s);
     s = strip_leading_species_label(ctx, s);
     s = strip_repeated_shouted_epithet(ctx, s);
+    s = strip_species_rank(ctx, s);
     s = lower_capitalised_epithet(ctx, s);
     s = correct_misspelt_rank_marker(s);
     s = strip_stray_qmark_after_marker(s);
@@ -338,10 +341,11 @@ fn flag_uncertain_authorship(ctx: &mut ParseContext, mut s: String) -> String {
 /// group(1)=genus, group(2)=author span (optional parenthesised basionym + combination
 /// author words), group(3)=marker + sectional epithet. Rust-only: the genus may carry its hybrid
 /// sign ("XAgroelymus Lapage sect. Agroelinelymus"), where Java lost the author, and the marker its
-/// notho prefix ("Aconitum W. Mucher nothosect. Acopellus").
+/// notho prefix ("Aconitum W. Mucher nothosect. Acopellus"), and the section may have an author of
+/// its own ("Rosa L. subg. Caninae DC.").
 static INFRAGEN_AUTHOR_BEFORE_MARKER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"^((?:[×xX]\s?)?\p{Lu}[\p{Ll}]+)\s+((?:\(\s*[^()]*\)\s*)?\p{Lu}[\p{L}.'\-]*(?:\s+\p{Lu}[\p{L}.'\-]*)*)\s+((?:notho)?(?:subg|subgen|subgenus|sect|subsect|supersect|ser|subser|superser|divisio|div|tr|subtr|unr)\.?\s+\p{Lu}[\p{Ll}]+)$",
+        r"^((?:[×xX]\s?)?\p{Lu}[\p{Ll}]+)\s+((?:\(\s*[^()]*\)\s*)?\p{Lu}[\p{L}.'\-]*(?:\s+\p{Lu}[\p{L}.'\-]*)*)\s+((?:notho|n)?(?:subg|subgen|subgenus|sect|sectio|section|subsect|subsectio|subsection|supersect|ser|series|subser|subseries|superser|divisio|div|tr|subtr|unr)\.?\s+\p{Lu}[\p{Ll}]+(?:\s+[(\p{Lu}].*)?)$",
     )
     .unwrap()
 });
@@ -1207,7 +1211,7 @@ static TRAILING_STRAIN_CODE: LazyLock<Regex> = LazyLock::new(|| {
 /// `clone CK051`, `isolate Kol-2`, `ectomycorrhiza V24`. Read as is, the word became an
 /// infraspecific epithet and the code its author.
 const CODE_LABEL: &str =
-    "(?:spore|type|clone|isolate|ectomycorrhiza|morphotype|ecotype|phylotype|genotype)";
+    "(?:spore|type|clone|isolate|ectomycorrhiza|morphotype|ecotype|phylotype|genotype|serogroup)";
 
 /// An abbreviated author glued to a year by a full stop, `Mill.1768`: no code, see
 /// [`TRAILING_STRAIN_CODE`].
@@ -2716,6 +2720,137 @@ fn normalise_stirps_marker(s: String) -> String {
         }
         _ => s,
     }
+}
+
+/// An infraspecific rank with a capital before an epithet: `mexicana Var. interrupta`, `robur Forma
+/// fastigiata`. Not `F.`, `M.`, `V.` and the like, which are initials.
+static CAPITALISED_INFRASPECIFIC: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?-u:\s)(Subsp|Subspecies|Ssp|Var|Varietas|Variety|Subvar|Forma)(?:\.(?-u:\s*)|(?-u:\s+))\p{Ll}[\p{Ll}\-]{2}",
+    )
+    .unwrap()
+});
+
+/// An infrageneric rank with a capital after the genus, its author or its subgenus, before an
+/// epithet: `Rosa Sect. Caninae`, `Anopheles (Cellia) Series Pyretophorus`. Not `Ser.`, the botanist
+/// Seringe.
+static CAPITALISED_INFRAGENERIC: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^\p{Lu}\p{Ll}+(?-u:\s+)(?:\(\p{Lu}\p{Ll}+\)(?-u:\s+)|\p{Lu}[\p{Ll}.]*(?-u:\s+))?(Subg|Subgen|Subgenus|Sect|Sectio|Section|Subsect|Subsectio|Subsection|Series|Subser|Subseries)(?:\.(?-u:\s*)|(?-u:\s+))\p{Lu}\p{Ll}{2}",
+    )
+    .unwrap()
+});
+
+/// A name all in capitals up to a rank or qualifier (group 2), with its species epithet if any
+/// (group 1), and the epithet after the rank (group 3): `QUERCUS ROBUR SUBSP. ROBUR`, `CAREX CF.
+/// FLAVA`.
+static SHOUTED_MARKER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^\p{Lu}{2,}(?-u:\s+)(?:\(\p{Lu}+\)(?-u:\s+))?(?:(\p{Lu}{3,})(?-u:\s))?(?:[^\p{Ll}]*?(?-u:\s))??(SUBSP|SSP|VAR|SUBVAR|FORMA|CF|AFF)(?:\.(?-u:\s*)|(?-u:\s+))(\p{Lu}{3,})(?:(?-u:\s)|$)",
+    )
+    .unwrap()
+});
+
+/// The marker of an unnamed species in capitals: `CAREX SP.`, `CAREX SP. 3`.
+static SHOUTED_SP: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\p{Lu}{2,}(?-u:\s+)(SPP?)\.?(?:(?-u:\s*\d)|$)").unwrap());
+
+/// A rank or qualifier with a capital is put in lower case: read as an author it cut the name off at
+/// the species, `Quercus robur L. Var. fastigiata Lam.` with the author `L.Var.`
+fn lower_capitalised_rank(mut s: String) -> String {
+    // the same number of bytes: these are ASCII letters, the epithet after them any
+    let lower = |s: &mut String, m: std::ops::Range<usize>| {
+        s.replace_range(m.clone(), &s[m].to_ascii_lowercase());
+    };
+    while let Some(m) = CAPITALISED_INFRASPECIFIC
+        .captures(&s)
+        .map(|c| c.get(1).unwrap().range())
+    {
+        lower(&mut s, m);
+    }
+    while let Some(m) = CAPITALISED_INFRAGENERIC
+        .captures(&s)
+        .map(|c| c.get(1).unwrap().range())
+    {
+        lower(&mut s, m);
+    }
+    if let Some(caps) = SHOUTED_MARKER.captures(&s) {
+        // from the end, the length of an epithet may change
+        let parts: Vec<_> = [3, 2, 1]
+            .iter()
+            .filter_map(|&g| caps.get(g).map(|m| m.range()))
+            .collect();
+        for part in parts {
+            let lowered = s[part.clone()].to_lowercase();
+            s.replace_range(part, &lowered);
+        }
+    }
+    if let Some(m) = SHOUTED_SP.captures(&s).map(|c| c.get(1).unwrap().range()) {
+        lower(&mut s, m);
+    }
+    s
+}
+
+/// An infrageneric taxon after the genus (group 1), given by its marker or in brackets (group 2),
+/// perhaps with an author, before a second marker with an epithet (group 3).
+static TWO_INFRAGENERIC_RANKS: LazyLock<Regex> = LazyLock::new(|| {
+    const MARKER: &str = r"(?:notho|n)?(?:subg|subgen|subgenus|supersect|sect|sectio|section|subsect|subsectio|subsection|superser|ser|series|subser|subseries)(?:\.(?-u:\s*)|(?-u:\s+))";
+    Regex::new(&format!(
+        r"^(\p{{Lu}}\p{{Ll}}+(?-u:\s+)(?:\p{{Lu}}[\p{{Ll}}.]*(?-u:\s+))?)(\((?:{MARKER})?\p{{Lu}}\p{{Ll}}{{2,}}\)|{MARKER}\p{{Lu}}[\p{{Ll}}\-]{{2,}}(?:(?-u:\s*)(?:\([^()]*\)|\p{{Lu}}[\p{{L}}.'\-]*|&|et|ex|f\.|,|\d{{4}}))*?)(?-u:\s+)({MARKER}\p{{Lu}}[\p{{Ll}}\-]{{2,}})"
+    ))
+    .unwrap()
+});
+
+/// Of several infrageneric ranks the lowest names the taxon, those above it are its classification
+/// (ICN Art. 21.1): `Carex subg. Vignea sect. Ovales Kunth` is `Carex sect. Ovales`. The others are
+/// dropped with a warning, as the middle epithet of a quadrinomial is. The second marker became the
+/// species epithet `sect`.
+fn keep_lowest_infrageneric(ctx: &mut ParseContext, mut s: String) -> String {
+    while let Some(caps) = TWO_INFRAGENERIC_RANKS.captures(&s) {
+        // the epithet `ser` and its author: "Helophorus (Lihelophorus) ser Zaitzev, 1908"
+        if AUTHOR_CONTINUES.is_match(&s[caps.get(3).unwrap().end()..]) {
+            break;
+        }
+        let dropped = caps[2].trim_start_matches('(').trim_end_matches(')');
+        // the bracket of a basionym author stays: "subg. Phaca (L.) Bunge"
+        let dropped = if caps[2].starts_with('(') {
+            dropped
+        } else {
+            &caps[2]
+        };
+        ctx.name
+            .add_warning(&format!("{}{dropped}", warnings::REMOVED_PREFIX));
+        let range = caps.get(2).unwrap().start()..caps.get(3).unwrap().start();
+        s.replace_range(range, "");
+    }
+    s
+}
+
+/// A genus, perhaps with a subgenus (group 1), and before the species epithet the rank of a
+/// nothospecies or a klepton (group 2).
+static SPECIES_RANK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\p{Lu}\p{Ll}+(?-u:\s+)(?:\(\p{Lu}\p{Ll}+\)(?-u:\s+))?)(nothosp|nothospecies|kl|klepton)(?:\.(?-u:\s*)|(?-u:\s+))\p{Ll}{3}")
+        .unwrap()
+});
+
+/// `Mentha nothosp. smithiana` (ICN Rec. 5A.1) is `Mentha × smithiana`, and `Pelophylax kl.
+/// esculentus` the species of that name: a klepton is a zoological species-group taxon named by a
+/// binomen. The marker became the epithet and the epithet the author.
+fn strip_species_rank(ctx: &mut ParseContext, mut s: String) -> String {
+    let Some(caps) = SPECIES_RANK.captures(&s) else {
+        return s;
+    };
+    let hybrid = caps[2].starts_with("notho");
+    let marker = caps.get(2).unwrap().range();
+    let end = caps.get(0).unwrap().end()
+        - s[marker.end..caps.get(0).unwrap().end()]
+            .trim_start_matches(['.', ' '])
+            .len();
+    if !hybrid && ctx.name.code.is_none() {
+        ctx.name.code = Some(NomCode::Zoological);
+    }
+    s.replace_range(marker.start..end, if hybrid { "× " } else { "" });
+    s
 }
 
 /// A genus (group 1), a capitalised word (group 2) with its dot, and a capitalised epithet after it
@@ -6037,11 +6172,12 @@ static NOTE_INFRASPECIFIC_TAIL: LazyLock<Regex> = LazyLock::new(|| {
 /// as `SIC`/`CORRIG` in batch 2 (`strip_sic_and_corrig`'s doc comment).
 ///
 /// Rust-only (#263): also `aggr.`, `grp`, the French `groupe` and German `Gruppe`, a capitalised
-/// `Species-Group`, and, in lower case only, `coll.` (collective species, `Coll.` is Collins), `gr.`
+/// `Species-Group`, `subgroup`, `subcomplex` and `supercomplex` (`Drosophila melanogaster species
+/// subgroup`), and, in lower case only, `coll.` (collective species, `Coll.` is Collins), `gr.`
 /// (`Gr.` is Gray) and `cplx`. Group 1 is the marker word.
 static AGGREGATE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?-u:(?:\s+((?i:agg\.?|aggr\.?|aggregate|species\s*-?\s*group|species\s*-?\s*complex|group|complex|superspecies|supersp\.?|grp\.?|groupe|gruppe)|coll\.?|gr\.?|cplx\.?)|(?i:\s*-\s*group|\s*-\s*aggregate))\s*)$",
+        r"(?-u:(?:\s+((?i:agg\.?|aggr\.?|aggregate|(?:species\s*-?\s*)?(?:(?:sub)?group|(?:sub|super)?complex)|superspecies|supersp\.?|grp\.?|groupe|gruppe)|coll\.?|gr\.?|cplx\.?)|(?i:\s*-\s*group|\s*-\s*aggregate))\s*)$",
     )
     .unwrap()
 });

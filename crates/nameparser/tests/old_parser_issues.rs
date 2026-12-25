@@ -993,7 +993,7 @@ fn issue_123_a_shouted_common_name_is_no_author() {
         .nothing_else();
     // on a genus a shouted bracket is a subgenus
     assert_name("Tetramorium (XIPHOMYRMEX)")
-        .infrageneric_at("Tetramorium", Rank::InfragenericName, "XIPHOMYRMEX")
+        .infrageneric_at("Tetramorium", Rank::InfragenericName, "Xiphomyrmex")
         .nothing_else();
 }
 
