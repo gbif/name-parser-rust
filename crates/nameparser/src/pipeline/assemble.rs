@@ -454,17 +454,25 @@ pub(crate) fn flag_indetermined(name: &mut ParsedName) {
     }
 }
 
+/// The suffixes of a rank that are common endings of genera too, see [`rank_from_suffix`].
+const GENUS_ENDINGS: [&str; 4] = ["ia", "aria", "acea", "ina"];
+
 /// Java `Assemble.rankFromSuffix(String, NomCode)` (`Assemble.java:243-253`): per-code
 /// suffix → rank, first-match-wins over [`rank_utils::suffices_rank_map`]'s ordered
 /// (longest/most-specific-first) list — a plain linear scan, mirroring Java's own
 /// `for (Map.Entry<...> e : suffixes.entrySet())` loop with no sort (the map is already
 /// ordered on insertion).
+///
+/// Rust-only: not by an ending many genera share, which tells no rank. With the code but no rank
+/// given, *Escherichia* was a class, *Fragaria* an infraorder, *Echinacea* a superfamily and
+/// *Globigerina* a subtribe. A sixth of all genera end in one of the four.
 fn rank_from_suffix(name: &str, code: NomCode) -> Option<Rank> {
     let suffixes = rank_utils::suffices_rank_map(code)?;
     let s = name.to_lowercase();
     suffixes
         .iter()
         .find(|(suffix, _)| s.ends_with(suffix))
+        .filter(|(suffix, _)| !GENUS_ENDINGS.contains(suffix))
         .map(|(_, rank)| *rank)
 }
 
