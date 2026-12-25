@@ -290,6 +290,7 @@ pub fn find_boundary(tokens: &[Token], ctx: &ParseContext) -> usize {
                     || w.eq_ignore_ascii_case("spec")
                     || w.eq_ignore_ascii_case("species")
                     || w.eq_ignore_ascii_case("indet")
+                    || w.eq_ignore_ascii_case("undet")
                     || (t.text == "nsp" && !have_epithet)
                     // an aggregate marker before any epithet opens the phrase as `sp.` does:
                     // `Acalitus agg. brevitarsus/phyllereus`, `Taraxacum agg.`
@@ -1207,6 +1208,7 @@ pub(crate) fn unmarked_infraspecific_after_author(tokens: &[Token], from: usize)
                 | "cf"
                 | "aff"
                 | "indet"
+                | "undet"
                 | "agg"
                 | "group"
                 | "complex"

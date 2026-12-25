@@ -500,3 +500,28 @@ fn a_quoted_candidatus_name() {
         .nothing_else();
     }
 }
+
+#[test]
+fn a_genus_in_bacterium_in_lower_case() {
+    // rejected as a label of a bacterium, while "escherichia coli" parsed
+    assert_name("mycobacterium tuberculosis")
+        .species("Mycobacterium", "tuberculosis")
+        .nothing_else();
+    assert_name("flavobacterium aquatile (Frankland & Frankland 1889) Bergey et al. 1923")
+        .species("Flavobacterium", "aquatile")
+        .bas_authors(Some("1889"), &["Frankland", "Frankland"])
+        .comb_authors(Some("1923"), &["Bergey", "al."])
+        .nothing_else();
+    // labels stay labels
+    for (label, type_) in [
+        ("actinobacterium SCGC AAA027-L06", NameType::Identifier),
+        (
+            "gammaproteobacterium endosymbiont of Aus bus",
+            NameType::Other,
+        ),
+        ("flavobacterium symbiont of Aus bus", NameType::Other),
+        ("soil bacterium", NameType::Other),
+    ] {
+        assert_unparsable(label, type_);
+    }
+}

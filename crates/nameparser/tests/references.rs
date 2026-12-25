@@ -3,7 +3,7 @@
 
 mod common;
 use common::*;
-use nameparser::model::{NameType, NomCode};
+use nameparser::model::{warnings, NameType, NomCode};
 
 #[test]
 fn a_journal_with_four_digits_after_the_year() {
@@ -125,4 +125,61 @@ fn the_epithet_vector_with_an_author() {
         .comb_authors(None, &["Chamberlin"])
         .nothing_else();
     assert_unparsable_no_code("Cloning vector Litmus", NameType::Other);
+}
+
+#[test]
+fn plates_and_figures_after_the_page() {
+    // "p." and "pl." became authors, and a page after a colon was lost when a plate followed it
+    for (citation, page, plates) in [
+        ("1900, p.12, fig. 3", Some("12"), "fig. 3"),
+        (
+            "1900, p. 12, pl. 3, figs 1-4",
+            Some("12"),
+            "pl. 3, figs 1-4",
+        ),
+        ("1900: 12, pl. 3", Some("12"), "pl. 3"),
+        ("1900, pl. 3", None, "pl. 3"),
+    ] {
+        let mut name = assert_name(&format!("Aus bus Smith, {citation}"))
+            .species("Aus", "bus")
+            .comb_authors(Some("1900"), &["Smith"])
+            .partial(plates);
+        if let Some(page) = page {
+            name = name.published_in_page(page);
+        }
+        name.nothing_else();
+    }
+}
+
+#[test]
+fn an_untitled_journal_of_one_word() {
+    // "Journal" was a co-author and "of Zoology, 1900" a concept
+    assert_name("Aus bus Smith, Journal of Zoology, 1900")
+        .species("Aus", "bus")
+        .comb_authors(None, &["Smith"])
+        .published_in("Journal of Zoology, 1900")
+        .published_in_year(Some(1900))
+        .warning(&[warnings::NOMENCLATURAL_REFERENCE])
+        .nothing_else();
+}
+
+#[test]
+fn an_in_citation_in_square_brackets() {
+    assert_name("Aus bus Smith [in Jones], 1900")
+        .species("Aus", "bus")
+        .comb_authors(Some("1900"), &["Smith"])
+        .comb_in_authors(&["Jones"])
+        .published_in("Jones, 1900")
+        .published_in_year(Some(1900))
+        .nothing_else();
+}
+
+#[test]
+fn an_author_named_clade() {
+    assert_name("Aus bus Smith & Clade, 1900")
+        .species("Aus", "bus")
+        .comb_authors(Some("1900"), &["Smith", "Clade"])
+        .nothing_else();
+    assert_unparsable("Amauropeltoid clade", NameType::Other);
+    assert_unparsable("Amauropeltoid Clade", NameType::Other);
 }

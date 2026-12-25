@@ -2397,3 +2397,29 @@ fn a_qualifier_in_a_name_with_affinis() {
             .nothing_else();
     }
 }
+
+#[test]
+fn a_new_species_without_a_name() {
+    // "Sp." was its genus, or "nov." its author
+    for s in [
+        "Sp. nov.",
+        "sp. nov.",
+        "sp. n.",
+        "n. sp.",
+        "n. sp. 2",
+        "subsp. nov.",
+        "sp. nov. 1163",
+    ] {
+        assert_unparsable(s, NameType::Placeholder);
+    }
+}
+
+#[test]
+fn undetermined_is_no_epithet() {
+    // as "Aus indet."
+    let undet = nameparser::parse_name("Aus undet.", None, None, None).expect("parses");
+    let indet = nameparser::parse_name("Aus indet.", None, None, None).expect("parses");
+    assert_eq!(undet, indet);
+    assert_eq!(undet.type_, NameType::Informal);
+    assert_eq!(undet.specific_epithet, None);
+}

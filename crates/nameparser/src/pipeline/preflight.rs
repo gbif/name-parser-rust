@@ -585,6 +585,14 @@ static ORGANISM_LABEL_WORD: LazyLock<Regex> =
 static CAPITALISED_ORGANISM_WORD: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\p{Lu}[a-z]*archaeote(?:\s|$)").unwrap());
 
+/// A genus in `-bacterium` in lower case, group 1, with its epithet, group 2.
+static LOWER_CASE_BACTERIUM: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^([a-z]{3,}bacterium) ([a-z]{4,})(?: .*)?$").unwrap());
+/// A word after an organism label that is no epithet.
+static LABEL_WORD: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:clones?|strains?|isolates?|enrichment|cultures?|[a-z]*symbionts?|species|associated|from|with|samples?|scaffold|contig|phage|virus|plasmid|genus|genomosp|like|metagenome)$").unwrap()
+});
+
 /// [`ORGANISM_LABEL`]: `Some(Identifier)` when a strain/clone code follows the label, `Some(Other)`
 /// for any other label, `None` when it is no such label — or the label word is a real epithet
 /// with an authorship, its genus missing (`fungi Meigen, 1830`), left to the missing-genus path.
@@ -603,6 +611,14 @@ fn classify_organism_label(s: &str) -> Option<NameType> {
     } else {
         s
     };
+    // a genus in lower case: "mycobacterium tuberculosis", as "escherichia coli"
+    if LOWER_CASE_BACTERIUM
+        .captures(s)
+        // not the English names of the classes, "gammaproteobacterium"
+        .is_some_and(|caps| !caps[1].ends_with("proteobacterium") && !LABEL_WORD.is_match(&caps[2]))
+    {
+        return None;
+    }
     let caps = ORGANISM_LABEL.captures(s)?;
     let Some(rest) = caps.get(2).map(|m| m.as_str()) else {
         return Some(NameType::Other);
@@ -753,10 +769,11 @@ static NUMBERED_GROUP_PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// An indet marker with no taxon before it, perhaps with its number or code: `Sp. 12`, `sp. 16`,
 /// `Spec. 1`, `Sp.`, `Species 1` (#245). Nothing to anchor an informal name on, as for the numbered
-/// groups above; Java read the marker as a genus and dropped the number. An epithet after it makes
+/// groups above; Java read the marker as a genus and dropped the number. Nor is a new one with no
+/// name: `Sp. nov.`, `n. sp. 2`. An epithet after it makes
 /// the marker an abbreviated genus instead: `Sp. albiflora`.
 static INDET_MARKER_PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?i:sp|spp|spec|species)\.?(?:(?-u:\s+)[\d\p{Lu}][\p{L}\d.:_\-]*)?$").unwrap()
+    Regex::new(r"^(?i:(?:sp|spp|spec|species)\.?(?:(?-u:\s+)(?:nov\.?|nova|n\.))?|(?:subsp|ssp|var)\.(?-u:\s+)(?:nov\.?|n\.)|(?:n|nov)\.(?-u:\s*)(?:sp|spec|species|subsp|ssp|var)\.?)(?:(?-u:\s+)[\d\p{Lu}][\p{L}\d.:_\-]*)?$").unwrap()
 });
 /// A record that names nothing: "None", "None recorded", "not recorded" (any case). Rust-only:
 /// Java parsed them as the genus "None" or "Not".
@@ -776,6 +793,14 @@ static QUOTED_LABEL: LazyLock<Regex> =
 /// Java: `Pattern.CASE_INSENSITIVE`. Has `\b` (x2), no `\p{…}` → whole pattern wrapped.
 static CLADE_KEYWORD: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)(?-u:\bclade\b)").unwrap());
+
+/// The surname Clade: after an epithet or another author, and before a co-author or the year.
+static CLADE_AUTHOR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^\p{Lu}\p{Ll}+ \p{Ll}[\p{Ll}\-]+ .*?\(?Clade(?:,(?-u:\s*)(?-u:\d{4})| (?:&|et|and) )",
+    )
+    .unwrap()
+});
 
 // Monomial aggregate forms: "Iteaphila-group" / "Bartonella group" / "Foo-complex" — a single
 // Title-case uninomial + an aggregate marker. Since the stem is regex-constrained to a Title-case
@@ -1057,7 +1082,7 @@ pub fn run(original: &str, ctx: &mut ParseContext) -> Result<(), ParseError> {
     // Phylogenetic clade label ("Amauropeltoid clade", "Unnamed clade") — an anchorless informal
     // grouping the model can't hang off a single taxon → Unparsable(OTHER). (Was `Err(INFORMAL)` in
     // 4.2.0; 5.0.0 forbids a parsable type in an unparsable result, and these have no clean anchor.)
-    if CLADE_KEYWORD.is_match(&s) {
+    if CLADE_KEYWORD.is_match(&s) && !CLADE_AUTHOR.is_match(&s) {
         return Err(ParseError::new(NameType::Other, None, original));
     }
 

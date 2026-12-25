@@ -3680,7 +3680,7 @@ fn move_leading_manuscript_marker(_ctx: &mut ParseContext, s: String) -> String 
 /// as the initials of "M.S.Valenciennes". A bracketed "(ined.)" is filed as a note already. Group 1
 /// the mark.
 static BRACKETED_MANUSCRIPT_MARK_ONLY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?-u:\s*)\((?-u:\s*)((?:MS|Ms|ms|MSC|msc|in(?-u:\s+)litt(?:eris)?|i\.(?-u:\s?)l)\.?)(?-u:\s*)\)")
+    Regex::new(r"(?-u:\s*)\((?-u:\s*)((?:MS|Ms|ms|MSC|msc|unpubl|in(?-u:\s+)(?:litt(?:eris)?|prep(?:aration)?|sched(?:is)?|coll|herb|hort)|i\.(?-u:\s?)l)\.?)(?-u:\s*)\)")
         .unwrap()
 });
 
@@ -5295,7 +5295,7 @@ fn strip_trailing_species_word(_ctx: &mut ParseContext, s: String) -> String {
 /// ("Angelica p. min. p.", #136).
 static PRO_PARTE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)(?-u:(?:\s*,\s*|\s+)(?:pro(?:\s+(?:max|maj|min)\.?)?\s+parte|p\.\s*(?:(?:max|maj|min)\.\s*)?p\.[A-Z]?)\s*)$",
+        r"(?i)(?-u:(?:\s*,\s*|\s+)(?:in\s+part|partim|pro(?:\s+(?:max|maj|min)\.?)?\s+parte|p\.\s*(?:(?:max|maj|min)\.\s*)?p\.[A-Z]?)\s*)$",
     )
     .unwrap()
 });
@@ -6327,6 +6327,9 @@ fn find_tax_note(s: &str, authorship_only: bool) -> Option<(usize, usize)> {
                 && !IN_CITATION_START.is_match(&s[..whole.start()])
                 && !INDET_MARKER_WORD.is_match(last_word)
                 && !CORPORATE_WORD.is_match(last_word)
+                // a title, "Smith, Journal of Zoology, 1900", not a surname that is one too
+                && !(prefix.trim_end_matches(last_word).trim_end().ends_with(',')
+                    && in_citation::opens_title(&last_word.to_lowercase(), "of"))
         } else {
             true
         };
@@ -6543,6 +6546,10 @@ fn strip_aggregate_suffix(ctx: &mut ParseContext, s: String) -> String {
         // capitalised word `gr.` is a grex (`Paphiopedilum Maudiae gr.`). Nor after a connector or
         // a particle: `Aspöck, Aspöck, and Gruppe`.
         let marker = caps.get(1).map_or("", |g| g.as_str());
+        // "in coll.", in the collection: a name not published, no aggregate
+        if marker.starts_with("coll") && rest.ends_with(" in") {
+            return s;
+        }
         if ["groupe", "gruppe", "gr", "gr."]
             .iter()
             .any(|w| marker.eq_ignore_ascii_case(w))
@@ -6639,6 +6646,7 @@ static PUBLISHED_PAGE: LazyLock<Regex> = LazyLock::new(|| {
 /// cleanly (Java's own comment).
 fn strip_published_page(ctx: &mut ParseContext, s: String) -> String {
     let s = strip_bracketed_page(ctx, s);
+    let s = stash_plates(ctx, s);
     if let Some(caps) = PUBLISHED_PAGE
         .captures(&s)
         .or_else(|| ABBREVIATED_PAGE.captures(&s))
@@ -6687,6 +6695,26 @@ static ISSUE_AFTER_YEAR: LazyLock<Regex> = LazyLock::new(|| {
 
 fn ends_with_year_citation(prefix: &str) -> bool {
     TRAILING_YEAR_CITATION.is_match(prefix)
+}
+
+/// Plates and figures at the end of a citation, after its year and perhaps its page: `Smith, 1900, p.
+/// 12, pl. 3, figs 1-4`. Group 1 what stays, group 2 the plates.
+static PLATES: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"^(.*(?-u:\d{4})[a-z]?[)\]]?(?:(?-u:\s*)(?:[,:](?-u:\s*)pp?\.|[,:]|pp?\.)(?-u:\s*)(?-u:\d+)(?:[-\x{2013}](?-u:\d+))?)?)",
+        r"(?-u:\s*),?(?-u:\s*)((?:pls?|figs?|tabs?|tt?|text-?figs?)\.?(?-u:\s*)(?-u:\d)(?:[\d\-\x{2013},&. a-z]|pls?|figs?)*)$",
+    ))
+    .unwrap()
+});
+
+/// See [`PLATES`]: they are left unparsed, as a figure alone was. An abbreviated `pl.` became an
+/// author, and with it the `p.` of the page.
+fn stash_plates(ctx: &mut ParseContext, s: String) -> String {
+    let Some(caps) = PLATES.captures(&s) else {
+        return s;
+    };
+    ctx.set_pending_unparsed(&caps[2]);
+    caps[1].to_string()
 }
 
 /// A trailing page citation written with `p.`/`pp.` instead of a colon: `Girault 1913, p.244`,
@@ -6739,8 +6767,9 @@ fn strip_bracketed_page(ctx: &mut ParseContext, s: String) -> String {
 /// end-anchored in Java (no trailing `$`), so this can in principle match anywhere in the
 /// string, not just at the very end — ported as-is (see the function doc below for why that
 /// matters to how the strip is applied).
-static IN_PRESS: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)(?-u:\s+in\s+press\b\.?)").unwrap());
+static IN_PRESS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(?-u:\s+(?:[(\[]\s*in\s+press\.?\s*[)\]]|in\s+press\b\.?))").unwrap()
+});
 
 /// Java `StripAndStash.stripInPress` (StripAndStash.java:1390-1400). A bare " in press"
 /// marker sets `manuscript = true` and APPENDS the literal "in press" to `nomenclaturalNote`
@@ -6821,14 +6850,14 @@ fn unquote_note(_ctx: &mut ParseContext, s: String) -> String {
 /// An in-citation opening its own bracket after the author, WoRMS-style with a colon: `Reid (in:
 /// Reid, Strayer, McArthur, Stibbe & Lewis), 1999`. Group 1 the author, group 2 the work.
 static IN_CITATION_IN_BRACKETS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(\p{L}[^()]*?)(?-u:\s*)\((?-u:\s*)(?:in|In)(?-u:\s*):?(?-u:\s+)(\p{Lu}[^()]*?)(?-u:\s*)\)").unwrap()
+    Regex::new(r"(\p{L}[^()\[\]]*?)(?-u:\s*)[(\[](?-u:\s*)(?:in|In)(?-u:\s*):?(?-u:\s+)(\p{Lu}[^()\[\]]*?)(?-u:\s*)[)\]]").unwrap()
 });
 
 /// Writes an [`IN_CITATION_IN_BRACKETS`] as the plain `Reid in Reid, Strayer, …, 1999` the
 /// in-citation steps split: the bracket was not recognised, its colon taken for a concept
 /// reference, and the authorship cut to `Reid (in` with the year lost (#96).
 fn unbracket_in_citation(_ctx: &mut ParseContext, s: String) -> String {
-    if !s.contains("(in") && !s.contains("(In") {
+    if !["(in", "(In", "[in", "[In"].iter().any(|b| s.contains(b)) {
         return s;
     }
     let Some(caps) = IN_CITATION_IN_BRACKETS.captures(&s) else {
@@ -7648,7 +7677,7 @@ static NOMENCLATURAL_STATUS_NOTE: LazyLock<Regex> = LazyLock::new(|| {
 /// `(in litteris)`, `[unpublished thesis]`.
 static MANUSCRIPT_NOTE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)^(?:ms|msc|ined|unpubl?|unpublished(?:(?-u:\s).*)?|in(?-u:\s+)litt(?:eris)?)\.?$",
+        r"(?i)^(?:ms|msc|ined|unpubl?|unpublished(?:(?-u:\s).*)?|in(?-u:\s+)(?:litt?|litteris|press|prep|preparation|sched|schedis|coll|herb|hort))\.?$",
     )
     .unwrap()
 });
@@ -7780,7 +7809,7 @@ static MANUSCRIPT_MARKER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&format!(r"(?i)(?-u:\s*,?\s+({MS_MARKERS})\s*)$")).unwrap());
 
 /// The alternatives of [`MANUSCRIPT_MARKER`] and [`STANDALONE_MS`].
-const MS_MARKERS: &str = r"ined\.?|ms\.?|msc\.?|unpublished|in\s+litt(?:\.|eris)?|in\s+lit\.|in\s+sched(?:\.|is)|(?-i:i\.\s?l\.)";
+const MS_MARKERS: &str = r"ined\.?|ms\.?|msc\.?|unpublished|unpubl\.?|in\s+litt(?:\.|eris)?|in\s+lit\.|in\s+sched(?:\.|is)|in\s+prep(?:\.|aration)?|in\s+(?:coll|herb|hort)\.|(?-i:i\.\s?l\.)";
 
 /// A manuscript marker before the year: "Schwager ms., 1866", "Grunow in litteris, 1863".
 static MANUSCRIPT_MARKER_BEFORE_YEAR: LazyLock<Regex> = LazyLock::new(|| {

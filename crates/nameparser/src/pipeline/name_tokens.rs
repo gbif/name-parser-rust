@@ -630,6 +630,7 @@ pub(crate) fn classify(ctx: &mut ParseContext, boundary: usize) {
                     || w.eq_ignore_ascii_case("spec")
                     || w.eq_ignore_ascii_case("species")
                     || w.eq_ignore_ascii_case("indet")
+                    || w.eq_ignore_ascii_case("undet")
                     || (w == "nsp" && lower_epithets.is_empty())
                     // `Acalitus agg. brevitarsus/phyllereus`, see AuthorshipSplit
                     || (is_aggregate_marker(w) && lower_epithets.is_empty())
