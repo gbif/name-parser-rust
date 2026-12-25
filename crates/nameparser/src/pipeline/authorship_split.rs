@@ -1674,7 +1674,13 @@ pub(crate) fn single_letter_designation(tokens: &[Token], i: usize) -> Option<us
         };
         let dot_next = tokens.get(i + 1).is_some_and(|t| t.kind == TokenKind::Dot);
         let epithet_follows = lower_word_at(i + 1) || (dot_next && lower_word_at(i + 2));
-        return (!epithet_follows).then_some(1);
+        // Nor the initial of an author, glued to the next capital: "subsp. R.Br."
+        let initial = dot_next
+            && starts_upper(&tokens[i])
+            && tokens.get(i + 2).is_some_and(|t| {
+                t.kind == TokenKind::Word && starts_upper(t) && t.start == tokens[i + 1].end
+            });
+        return (!epithet_follows && !initial).then_some(1);
     }
     if tokens
         .get(i)

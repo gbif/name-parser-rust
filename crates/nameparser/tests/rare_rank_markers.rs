@@ -831,3 +831,30 @@ fn aggregates_above_and_below_a_group() {
             .nothing_else();
     }
 }
+
+/// With a space after the hybrid sign the name was an unparsable hybrid formula.
+#[test]
+fn a_cross_between_rank_and_epithet() {
+    for name in [
+        "Mentha × piperita var. × citrata",
+        "Mentha ×piperita var. ×citrata",
+    ] {
+        assert_name(name)
+            .infra_species("Mentha", "piperita", Rank::Variety, "citrata")
+            .notho(&[NamePart::Specific, NamePart::Infraspecific])
+            .code(NomCode::Botanical)
+            .nothing_else();
+    }
+    // what the formatter writes for one without a marker reads back
+    let n = nameparser::parse_name("Pyrocrataegus willei ×libidi L.L.Daniel", None, None, None)
+        .expect("a name");
+    let canonical = n.canonical_name().expect("a canonical name");
+    assert_eq!(canonical, "Pyrocrataegus willei ×libidi L.L.Daniel");
+    assert_name(&canonical)
+        .infra_species("Pyrocrataegus", "willei", Rank::InfraspecificName, "libidi")
+        .notho(&[NamePart::Infraspecific])
+        .comb_authors(None, &["L.L.Daniel"])
+        .code(NomCode::Botanical)
+        .nothing_else();
+    assert_unparsable("Abies alba var. nigra × Abies nigra", NameType::Formula);
+}

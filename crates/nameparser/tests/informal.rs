@@ -2338,3 +2338,35 @@ fn a_clade_code_is_no_genus() {
     // a retrovirus's strain is a virus
     assert_unparsable_code("HIV-1 06TG.HT064", NameType::Other, NomCode::Virus);
 }
+
+/// The initials of the species author before an infraspecific phrase were the letter of a
+/// subspecies: `subsp. R Br. Young River`.
+#[test]
+fn species_author_before_an_infraspecific_phrase() {
+    let parse = |author: &str| {
+        let name = format!("Acacia mutabilis {author} subsp. Young River (G.F.Craig 2052)");
+        let n = nameparser::parse_name(&name, None, None, None).expect("a name");
+        assert_eq!(n.rank, Rank::Subspecies, "{name}");
+        assert_eq!(n.specific_epithet.as_deref(), Some("mutabilis"), "{name}");
+        assert_eq!(n.infraspecific_epithet, None, "{name}");
+        assert_eq!(
+            n.phrase.as_deref(),
+            Some("Young River (G.F.Craig 2052)"),
+            "{name}"
+        );
+        assert!(n.combination_authorship.authors.is_empty(), "{name}");
+        let species = n.specific_authorship.expect("a species author");
+        (
+            species.basionym_authorship.authors,
+            species.combination_authorship.authors,
+        )
+    };
+    let team = |authors: &[&str]| authors.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+    assert_eq!(parse("Maslin"), (team(&[]), team(&["Maslin"])));
+    assert_eq!(parse("R.Br."), (team(&[]), team(&["R.Br."])));
+    assert_eq!(parse("(L.) Willd."), (team(&["L."]), team(&["Willd."])));
+    assert_eq!(
+        parse("Maslin & Smith"),
+        (team(&[]), team(&["Maslin", "Smith"]))
+    );
+}

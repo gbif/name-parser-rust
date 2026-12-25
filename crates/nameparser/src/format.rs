@@ -429,8 +429,8 @@ fn append_infraspecific(
         if rank_marker && is_infraspecific_marker(n.rank) {
             sb.push_str("notho");
         } else {
+            // without the space: "Pyrocrataegus willei × libidi" would be a hybrid formula
             sb.push(HYBRID_MARKER);
-            sb.push(' ');
         }
     }
     // Render the infraspecific rank marker. Other ranks always show it; the subspecies

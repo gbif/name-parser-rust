@@ -38,7 +38,7 @@ Adenolepis calva Sch.Bip. ex Miq.	true	Adenolepis calva Sch.Bip. ex Miq.	Adenole
 Aegiphila falcata Donn.Sm.	true	Aegiphila falcata Donn.Sm.	Aegiphila falcata	Aegiphila falcata	Aegiphila falcata Donn.Sm.	Donn.Sm.
 Agrostistachys indica Dalzell var. longifolia Müll.Arg.	true	Agrostistachys indica var. longifolia Müll.Arg.	Agrostistachys indica var. longifolia	Agrostistachys indica longifolia	Agrostistachys indica Dalzell var. longifolia Müll.Arg.	Müll.Arg.
 Ainsliaea glumacea Sch.Bip.	true	Ainsliaea glumacea Sch.Bip.	Ainsliaea glumacea	Ainsliaea glumacea	Ainsliaea glumacea Sch.Bip.	Sch.Bip.
-Alangium sundanum Miq. var. ß	true	Alangium sundanum var. ß	Alangium sundanum var. ß	Alangium sundanum ss	Alangium sundanum Miq. var. ss	
+Alangium sundanum Miq. var. ß	true	Alangium sundanum var. β	Alangium sundanum var. β	Alangium sundanum β	Alangium sundanum Miq. var. β	
 Alchornea villosa (Benth.) Müll.Arg. var. lanceolata Müll.Arg.	true	Alchornea villosa var. lanceolata Müll.Arg.	Alchornea villosa var. lanceolata	Alchornea villosa lanceolata	Alchornea villosa (Benth.) Müll.Arg. var. lanceolata Müll.Arg.	Müll.Arg.
 Allardia tridactylites (Kar. & Kir.) Sch.Bip.	true	Allardia tridactylites (Kar. & Kir.) Sch.Bip.	Allardia tridactylites	Allardia tridactylites	Allardia tridactylites (Kar. & Kir.) Sch.Bip.	(Kar. & Kir.) Sch.Bip.
 Alnus elliptica Req. cv. 'itolanda' Door.	true	Alnus elliptica 'itolanda' Door.	Alnus elliptica 'itolanda'	Alnus elliptica	Alnus elliptica Req. 'itolanda' Door.	Door.
@@ -142,7 +142,7 @@ Bidens schimperi Sch.Bip. ex Walp.	true	Bidens schimperi Sch.Bip. ex Walp.	Biden
 Bilimbia miliaria Th.Fr.	true	Bilimbia miliaria Th.Fr.	Bilimbia miliaria	Bilimbia miliaria	Bilimbia miliaria Th.Fr.	Th.Fr.
 Bixa texeirana Mart., nom. herb.	true	Bixa texeirana Mart.	Bixa texeirana	Bixa texeirana	Bixa texeirana Mart., nom. herb.	Mart.
 Blechnum pyrophyllum Blume var. c.	true	Blechnum pyrophyllum var. c	Blechnum pyrophyllum var. c	Blechnum pyrophyllum c	Blechnum pyrophyllum Blume var. c	
-Blechnum pyrophyllum Blume var. ß	true	Blechnum pyrophyllum var. ß	Blechnum pyrophyllum var. ß	Blechnum pyrophyllum ss	Blechnum pyrophyllum Blume var. ss	
+Blechnum pyrophyllum Blume var. ß	true	Blechnum pyrophyllum var. β	Blechnum pyrophyllum var. β	Blechnum pyrophyllum β	Blechnum pyrophyllum Blume var. β	
 Blindia pulvinata Müll.Hal.	true	Blindia pulvinata Müll.Hal.	Blindia pulvinata	Blindia pulvinata	Blindia pulvinata Müll.Hal.	Müll.Hal.
 Blindia stricta Müll.Hal.	true	Blindia stricta Müll.Hal.	Blindia stricta	Blindia stricta	Blindia stricta Müll.Hal.	Müll.Hal.
 Blotiella trichosora Pic.Serm.	true	Blotiella trichosora Pic.Serm.	Blotiella trichosora	Blotiella trichosora	Blotiella trichosora Pic.Serm.	Pic.Serm.
@@ -308,8 +308,8 @@ Dicranum savannarum Müll.Hal.	true	Dicranum savannarum Müll.Hal.	Dicranum sava
 Dicranum schmidii Müll.Hal.	true	Dicranum schmidii Müll.Hal.	Dicranum schmidii	Dicranum schmidii	Dicranum schmidii Müll.Hal.	Müll.Hal.
 Dicranum stenopelma Müll.Hal.	true	Dicranum stenopelma Müll.Hal.	Dicranum stenopelma	Dicranum stenopelma	Dicranum stenopelma Müll.Hal.	Müll.Hal.
 Dicranum zollingerianum Müll.Hal.	true	Dicranum zollingerianum Müll.Hal.	Dicranum zollingerianum	Dicranum zollingerianum	Dicranum zollingerianum Müll.Hal.	Müll.Hal.
-Digitaria ciliaris (Retz.) Koeler var. ß Buse	true	Digitaria ciliaris var. ß Buse	Digitaria ciliaris var. ß	Digitaria ciliaris ss	Digitaria ciliaris (Retz.) Koeler var. ss Buse	Buse
-Digitaria pruriens Buse var. ß	true	Digitaria pruriens var. ß	Digitaria pruriens var. ß	Digitaria pruriens ss	Digitaria pruriens Buse var. ss	
+Digitaria ciliaris (Retz.) Koeler var. ß Buse	true	Digitaria ciliaris var. β Buse	Digitaria ciliaris var. β	Digitaria ciliaris β	Digitaria ciliaris (Retz.) Koeler var. β Buse	Buse
+Digitaria pruriens Buse var. ß	true	Digitaria pruriens var. β	Digitaria pruriens var. β	Digitaria pruriens β	Digitaria pruriens Buse var. β	
 Diplostemma acaule Sch.Bip.	true	Diplostemma acaule Sch.Bip.	Diplostemma acaule	Diplostemma acaule	Diplostemma acaule Sch.Bip.	Sch.Bip.
 Dipteris conjugata Reinw. var.	true	Dipteris conjugata var.	Dipteris conjugata var.	Dipteris conjugata	Dipteris conjugata Reinw. var.	
 Dipterotheca kotschyi Sch.Bip.	true	Dipterotheca kotschyi Sch.Bip.	Dipterotheca kotschyi	Dipterotheca kotschyi	Dipterotheca kotschyi Sch.Bip.	Sch.Bip.
@@ -395,7 +395,7 @@ Grewia namibensis Abdalla ms.	true	Grewia namibensis Abdalla	Grewia namibensis	G
 Grimmia oranica Müll.Hal.	true	Grimmia oranica Müll.Hal.	Grimmia oranica	Grimmia oranica	Grimmia oranica Müll.Hal.	Müll.Hal.
 Guizotia villosa Sch.Bip. ex A.Rich.	true	Guizotia villosa Sch.Bip. ex A.Rich.	Guizotia villosa	Guizotia villosa	Guizotia villosa Sch.Bip. ex A.Rich.	Sch.Bip. ex A.Rich.
 Gymnocalycium eurypleurumn Plesn¡k ex F.Ritter	true	Gymnocalycium eurypleurumn Plesnik ex F.Ritter	Gymnocalycium eurypleurumn	Gymnocalycium eurypleurumn	Gymnocalycium eurypleurumn Plesnik ex F.Ritter	Plesnik ex F.Ritter
-Haasia cyrtopoda Miq. var. ß	true	Haasia cyrtopoda var. ß	Haasia cyrtopoda var. ß	Haasia cyrtopoda ss	Haasia cyrtopoda Miq. var. ss	
+Haasia cyrtopoda Miq. var. ß	true	Haasia cyrtopoda var. β	Haasia cyrtopoda var. β	Haasia cyrtopoda β	Haasia cyrtopoda Miq. var. β	
 Halymenia nukuhivensis N'Yeurt & Payri	true	Halymenia nukuhivensis N'Yeurt & Payri	Halymenia nukuhivensis	Halymenia nukuhivensis	Halymenia nukuhivensis N'Yeurt & Payri	N'Yeurt & Payri
 Hamamelis mollis Oliv. cv. 'Brevipetala'	true	Hamamelis mollis 'Brevipetala'	Hamamelis mollis 'Brevipetala'	Hamamelis mollis	Hamamelis mollis Oliv. 'Brevipetala'	
 Hamamelis vernalis Sarg. cv. 'Lombarts wheeping'	true	Hamamelis vernalis 'Lombarts wheeping'	Hamamelis vernalis 'Lombarts wheeping'	Hamamelis vernalis	Hamamelis vernalis Sarg. 'Lombarts wheeping'	
@@ -478,7 +478,7 @@ Mesalia zinkeni (Dunker 1851) & Promathildia turritella (Dunker 1851)	true	Mesal
 Meteorium araucariophilum Müll.Hal. ex M.Fleisch.	true	Meteorium araucariophilum Müll.Hal. ex M.Fleisch.	Meteorium araucariophilum	Meteorium araucariophilum	Meteorium araucariophilum Müll.Hal. ex M.Fleisch.	Müll.Hal. ex M.Fleisch.
 Meteorium rehmannii Müll.Hal.	true	Meteorium rehmannii Müll.Hal.	Meteorium rehmannii	Meteorium rehmannii	Meteorium rehmannii Müll.Hal.	Müll.Hal.
 Mezoneuron sumatranum Miq. var. b.	true	Mezoneuron sumatranum var. b	Mezoneuron sumatranum var. b	Mezoneuron sumatranum b	Mezoneuron sumatranum Miq. var. b	
-Mezoneuron sumatranum Wight & Arn. var. ß Miq.	true	Mezoneuron sumatranum var. ß Miq.	Mezoneuron sumatranum var. ß	Mezoneuron sumatranum ss	Mezoneuron sumatranum Wight & Arn. var. ss Miq.	Miq.
+Mezoneuron sumatranum Wight & Arn. var. ß Miq.	true	Mezoneuron sumatranum var. β Miq.	Mezoneuron sumatranum var. β	Mezoneuron sumatranum β	Mezoneuron sumatranum Wight & Arn. var. β Miq.	Miq.
 Michelia coriacea Hung T.Chang & B.L.Chen	true	Michelia coriacea Hung T.Chang & B.L.Chen	Michelia coriacea	Michelia coriacea	Michelia coriacea Hung T.Chang & B.L.Chen	Hung T.Chang & B.L.Chen
 Michelia doltsopa Buch.-Ham. ex DC. var.	true	Michelia doltsopa var.	Michelia doltsopa var.	Michelia doltsopa	Michelia doltsopa Buch.-Ham. ex DC. var.	
 Michelia fulva Hung T.Chang & B.L.Chen	true	Michelia fulva Hung T.Chang & B.L.Chen	Michelia fulva	Michelia fulva	Michelia fulva Hung T.Chang & B.L.Chen	Hung T.Chang & B.L.Chen
@@ -4998,7 +4998,7 @@ Pyrocrataegus ×willei L. L. Daniel	true	Pyrocrataegus × willei L.L.Daniel	Pyro
 Pyrocrataegus × willei L. L. Daniel	true	Pyrocrataegus × willei L.L.Daniel	Pyrocrataegus × willei	Pyrocrataegus willei	Pyrocrataegus × willei L.L.Daniel	L.L.Daniel
 Pyrocrataegus x willei L. L. Daniel	true	Pyrocrataegus × willei L.L.Daniel	Pyrocrataegus × willei	Pyrocrataegus willei	Pyrocrataegus × willei L.L.Daniel	L.L.Daniel
 Pyrocrataegus X willei L. L. Daniel	true	Pyrocrataegus × willei L.L.Daniel	Pyrocrataegus × willei	Pyrocrataegus willei	Pyrocrataegus × willei L.L.Daniel	L.L.Daniel
-Pyrocrataegus willei ×libidi  L.L.Daniel	true	Pyrocrataegus willei × libidi L.L.Daniel	Pyrocrataegus willei × libidi	Pyrocrataegus willei libidi	Pyrocrataegus willei × libidi L.L.Daniel	L.L.Daniel
+Pyrocrataegus willei ×libidi  L.L.Daniel	true	Pyrocrataegus willei ×libidi L.L.Daniel	Pyrocrataegus willei ×libidi	Pyrocrataegus willei libidi	Pyrocrataegus willei ×libidi L.L.Daniel	L.L.Daniel
 Pyrocrataegus willei nothosubsp. libidi  L.L.Daniel	true	Pyrocrataegus willei nothosubsp. libidi L.L.Daniel	Pyrocrataegus willei nothosubsp. libidi	Pyrocrataegus willei libidi	Pyrocrataegus willei nothosubsp. libidi L.L.Daniel	L.L.Daniel
 + Pyrocrataegus willei nothosubsp. libidi  L.L.Daniel	true	+ Pyrocrataegus willei nothosubsp. libidi L.L.Daniel	+ Pyrocrataegus willei nothosubsp. libidi	Pyrocrataegus willei libidi	+ Pyrocrataegus willei nothosubsp. libidi L.L.Daniel	L.L.Daniel
 Asplenium cyprium Viane & Van den heede	true	Asplenium cyprium Viane & Van den heede	Asplenium cyprium	Asplenium cyprium	Asplenium cyprium Viane & Van den heede	Viane & Van den heede

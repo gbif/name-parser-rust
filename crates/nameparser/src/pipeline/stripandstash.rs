@@ -827,6 +827,12 @@ static GREEK_MARKER_TEST: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
+/// The lookalike `ß` for β as the epithet itself, after its rank marker (group 1): `var. ß`.
+static ESZETT_EPITHET: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"((?-u:\s)(?:var|subvar|f|fo|forma|subsp|ssp)\.?(?-u:\s+))\x{00DF}((?-u:\s)|$)")
+        .unwrap()
+});
+
 /// Java STAR_MARKER_TEST (StripAndStash.java:318-319): `.*\p{Ll}\s+\*+\s+\p{Ll}.*`, no
 /// flags. Has `\s` (x2) and `\p{Ll}` -> only `\s` ASCII-scoped. Same `.*CORE.*` ->
 /// core-only restructuring as `GREEK_MARKER_TEST`.
@@ -2479,6 +2485,9 @@ static GREEK_LETTER_MARKER: LazyLock<Regex> = LazyLock::new(|| {
 /// gives no rank, the name is an unranked infraspecific one. A letter glued to the epithet,
 /// `var. δmicrophylla`, is left as it was.
 fn normalise_greek_letter_marker(s: String) -> String {
+    if s.contains('\u{DF}') && ESZETT_EPITHET.is_match(&s) {
+        return ESZETT_EPITHET.replace(&s, "${1}β${2}").into_owned();
+    }
     let Some(caps) = GREEK_LETTER_MARKER.captures(&s) else {
         return s;
     };
@@ -7853,7 +7862,7 @@ static PHRASE_GENUS_SUBGENUS: LazyLock<Regex> =
 /// line, so it stays directly diffable against `StripAndStash.java`.
 static PHRASE_NAME: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"^([\p{Lu}][\p{Ll}]+(?:\s+\([\p{Lu}][\p{Ll}]+\))?(?:\s+[\p{Ll}]+)?(?:\s+[\p{Lu}][\p{L}.]+)*)",
+        r"^([\p{Lu}][\p{Ll}]+(?:\s+\([\p{Lu}][\p{Ll}]+\))?(?:\s+[\p{Ll}]+)?(?:\s+\([\p{Lu}][^()]*\))?(?:\s+(?:[\p{Lu}][\p{L}.\-]+|&|et|ex))*)",
         r"\s+(sp|spec|subsp|ssp|var|form|f)\.?",
         r"\s+(",
         r#"[\p{Lu}A-Z\d'"][^(]*\(.+\)[^$]*?"#,
@@ -7861,6 +7870,12 @@ static PHRASE_NAME: LazyLock<Regex> = LazyLock::new(|| {
         r")\s*$",
     ))
     .unwrap()
+});
+
+/// A binomial (group 1) and its author (group 2).
+static SPECIES_WITH_AUTHOR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\p{Lu}\p{Ll}+(?-u:\s+)(?:\(\p{Lu}\p{Ll}+\)(?-u:\s+))?\p{Ll}[\p{Ll}\-]+)(?-u:\s+)(\(?\p{Lu}.*)$")
+        .unwrap()
 });
 
 /// Java `StripAndStash.stashPhraseName` (StripAndStash.java:1595-1644). BOLD/specimen-style
@@ -7907,6 +7922,18 @@ fn stash_phrase_name(ctx: &mut ParseContext, s: String) -> String {
     // (`.contains(" ")`, `GENUS_SUBGENUS_TEST`, `PHRASE_GENUS_SUBGENUS`) even though
     // `prefix` was already fully collapsed-and-trimmed by `collapse_whitespace` above — a
     // defensive no-op given that, so it is not repeated at each site here.
+    // The author of a species before an infraspecific phrase is the species': "Acacia mutabilis R.Br.
+    // subsp. Young River (G.F.Craig 2052)". Put after the marker, as below, "R." was read as the
+    // letter of the subspecies.
+    if rank != Rank::Species {
+        if let Some(caps) = SPECIES_WITH_AUTHOR.captures(&prefix) {
+            ctx.pending_specific_author = Some(caps[2].to_string());
+            ctx.name.rank = rank;
+            ctx.name.type_ = NameType::Informal;
+            ctx.name.phrase = Some(phrase);
+            return caps[1].to_string();
+        }
+    }
     let author_start = find_author_start(&prefix);
     let prefix_is_genus_only = !prefix.contains(' ');
 

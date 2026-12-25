@@ -1367,6 +1367,16 @@ fn looks_like_hybrid_formula(s: &str) -> bool {
         }
         let left = java_trim(&s[..cs[i].0]);
         let right = java_trim(&s[cs[i + 1].0..]);
+        // Between a rank marker and its epithet the cross marks a nothotaxon, with the space or
+        // without (ICN Rec. H.3A.1): "Mentha × piperita var. × citrata"
+        if right.starts_with(char::is_lowercase)
+            && crate::pipeline::rank_markers::match_infraspecific_allow_notho(
+                last_word(left).trim_end_matches('.'),
+            )
+            .is_some()
+        {
+            continue;
+        }
         // Accept "?" as a valid right side (the second taxon is unspecified).
         let right_ok = contains_latin_word(right) || right.starts_with('?');
         if !right_ok {

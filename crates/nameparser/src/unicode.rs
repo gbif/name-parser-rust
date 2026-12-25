@@ -355,8 +355,9 @@ pub fn normalize_spaces(x: &str) -> Cow<'_, str> {
 }
 
 /// The input clean-up every parse starts with: [`normalize_spaces`], invisible format characters
-/// removed — zero-width space and joiners U+200B–U+200D, the word joiner U+2060 and the byte order
-/// mark U+FEFF (the first cell of a UTF-8 file with a BOM) — and the fullwidth ASCII forms
+/// removed — zero-width space and joiners U+200B–U+200D, the word joiner U+2060, the variation
+/// selectors U+FE0E and U+FE0F and the byte order mark U+FEFF (the first cell of a UTF-8 file with a
+/// BOM) — typographic ligatures (`ﬁ`) and dingbat crosses replaced by what they stand for, and the fullwidth ASCII forms
 /// U+FF01–U+FF5E folded to ASCII, as East Asian keyboards type them (`（Tubangui，1928）`). The
 /// homoglyph table cannot do the latter: it maps fullwidth `ｌ` and `Ｉ` to the digit `1`. The soft
 /// hyphen U+00AD only marks where a word may break: it is dropped (`novae\u{ad}zelandiae`,
@@ -376,10 +377,14 @@ pub fn normalize_input(x: &str) -> Cow<'_, str> {
     } else {
         x
     };
-    if !x
-        .chars()
-        .any(|c| is_unicode_space(c) || is_invisible(c) || is_fullwidth(c) || c == SOFT_HYPHEN)
-    {
+    if !x.chars().any(|c| {
+        is_unicode_space(c)
+            || is_invisible(c)
+            || is_fullwidth(c)
+            || c == SOFT_HYPHEN
+            || is_cross(c)
+            || latin_ligature(c).is_some()
+    }) {
         return x;
     }
     let chars: Vec<char> = x.chars().collect();
@@ -396,8 +401,14 @@ pub fn normalize_input(x: &str) -> Cow<'_, str> {
             }
             continue;
         }
+        if let Some(letters) = latin_ligature(c) {
+            out.push_str(letters);
+            continue;
+        }
         out.push(if is_unicode_space(c) {
             ' '
+        } else if is_cross(c) {
+            '×'
         } else if is_fullwidth(c) {
             char::from_u32(c as u32 - 0xFEE0).unwrap_or(c)
         } else {
@@ -511,7 +522,29 @@ pub fn is_fullwidth(c: char) -> bool {
 }
 
 fn is_invisible(c: char) -> bool {
-    matches!(c, '\u{200B}'..='\u{200D}' | '\u{2060}' | '\u{FEFF}')
+    matches!(
+        c,
+        '\u{200B}'..='\u{200D}' | '\u{2060}' | '\u{FE0E}' | '\u{FE0F}' | '\u{FEFF}'
+    )
+}
+
+/// The dingbats ✕ and ✖, typed for the hybrid sign.
+fn is_cross(c: char) -> bool {
+    matches!(c, '\u{2715}' | '\u{2716}')
+}
+
+/// The letters of a typographic ligature, as text copied from a PDF has it: `Centaurea ﬁssa`.
+/// Not æ and œ, which are letters of their own.
+fn latin_ligature(c: char) -> Option<&'static str> {
+    Some(match c {
+        '\u{FB00}' => "ff",
+        '\u{FB01}' => "fi",
+        '\u{FB02}' => "fl",
+        '\u{FB03}' => "ffi",
+        '\u{FB04}' => "ffl",
+        '\u{FB05}' | '\u{FB06}' => "st",
+        _ => return None,
+    })
 }
 
 fn is_unicode_space(c: char) -> bool {
