@@ -451,3 +451,20 @@ fn in_authors(name: &str, authorship: &str) -> (Vec<String>, Vec<String>) {
         n.combination_authorship.in_authors,
     )
 }
+
+#[test]
+fn a_range_of_years_after_an_in_citation() {
+    // the first, as in "Grunow, 1880-1885"; it was the last, or none for "1880-85"
+    for years in ["1880-1885", "1880-85"] {
+        let n = nameparser::parse_name(
+            &format!("Nitzschia linearis Grunow in Van Heurck, {years}"),
+            None,
+            None,
+            None,
+        )
+        .expect("parses");
+        assert_eq!(n.combination_authorship.authors, ["Grunow"]);
+        assert_eq!(n.combination_authorship.year.as_deref(), Some("1880"));
+        assert_eq!(n.warnings, [nameparser::model::warnings::YEAR_INTERPRETED]);
+    }
+}

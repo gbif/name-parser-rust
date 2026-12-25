@@ -109,6 +109,7 @@ pub(crate) fn run(ctx: &mut ParseContext) {
     s = split_underscore_binomial(s);
     s = GLUED_ABBREVIATED_AUTHOR.replace(&s, "$1 $2$3").into_owned();
     s = strip_imprint_years(ctx, s);
+    s = settle_ex_citation(ctx, s);
     s = strip_null_between_epithets(ctx, s);
     s = normalise_hyphens(ctx, s);
     s = split_hyphen_glued_author(ctx, s);
@@ -168,6 +169,8 @@ pub(crate) fn run(ctx: &mut ParseContext) {
     s = strip_sensu_lato_remainder(ctx, s);
     s = strip_sensu_stricto_ss(ctx, s);
     s = strip_tax_note(ctx, s);
+    // again before the note: "L. p.p. non Mill."
+    s = strip_pro_parte(ctx, s);
     s = strip_aggregate_suffix(ctx, s);
     s = strip_published_page(ctx, s);
     s = strip_in_press(ctx, s);
@@ -1846,8 +1849,17 @@ static GLUED_PARTICLE: LazyLock<Regex> = LazyLock::new(|| {
 
 /// See [`GLUED_PARTICLE`].
 fn split_glued_particle(_ctx: &mut ParseContext, s: String) -> String {
+    let s = GLUED_PARTICLES.replace_all(&s, "${1}van $2 $3");
+    let s = GLUED_D.replace_all(&s, "${1}d'$2");
     GLUED_PARTICLE.replace_all(&s, "$1$2 $3").into_owned()
 }
+
+/// Two particles glued to each other and the surname, `vanderHoeven`.
+static GLUED_PARTICLES: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"([\s(,&])van(der|den|de)(\p{Lu}\p{Ll})").unwrap());
+/// A French `d'` that lost its apostrophe, `dOrbigny, 1850`.
+static GLUED_D: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"([\s(,&])d([AEIOUHÉ]\p{Ll}{2})").unwrap());
 
 /// A note glued to the dot of the abbreviated author before it, `Arenaria ciliata L.s.l.`,
 /// `Viola montana L.s.str.`, `Placynthium pulvinatum Øvst.ined`, `Cortinarius suillus Fr.s.s. Lange`
@@ -2156,7 +2168,14 @@ static IMPRINT_YEAR_QUOTED: LazyLock<Regex> = LazyLock::new(|| {
 /// `IMPRINT_YEAR_QUOTED` above (the `[-\x{2013}]` en-dash alternative) -> atom-only `\s`/`\d`
 /// scoping, `[-\x{2013}]` left outside any `(?-u:…)` group.
 static IMPRINT_YEAR_KEYWORD: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(?-u:\s*)\((?-u:\s*)(?:imprint|not)(?-u:\s+)((?-u:\d{4})(?:[-\x{2013}](?-u:\d{4}))?)(?-u:\s*)\)(?-u:\s*)\.?(?-u:\s*)$")
+    Regex::new(r"(?i)(?-u:\s*)[\[(](?-u:\s*)(?:imprint|not)(?-u:\s+)((?-u:\d{4})(?:[-\x{2013}](?-u:\d{4}))?)(?-u:\s*)[\])](?-u:\s*)\.?(?-u:\s*)$")
+        .unwrap()
+});
+
+/// An imprint year in quotation marks alone after the year, as ICZN Rec. 22A.2.3 has it too: `Storr,
+/// 1970 "1969"`. Group 1 what comes before, group 2 the imprint year. It was a cultivar.
+static IMPRINT_YEAR_BARE_QUOTED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"^(.*(?-u:\b\d{4}\b))(?-u:\s*),?(?-u:\s*)"((?-u:\d{4}))"(?-u:\s*)\.?(?-u:\s*)$"#)
         .unwrap()
 });
 
@@ -2180,6 +2199,10 @@ fn strip_imprint_years(ctx: &mut ParseContext, mut s: String) -> String {
         ctx.set_pending_imprint_year(&caps[1]);
         s = java_trim(&s[..whole.start()]).to_string();
     }
+    if let Some(caps) = IMPRINT_YEAR_BARE_QUOTED.captures(&s) {
+        ctx.set_pending_imprint_year(&caps[2]);
+        s = caps[1].to_string();
+    }
     if let Some(caps) = IMPRINT_YEAR_KEYWORD.captures(&s) {
         let whole = caps.get(0).unwrap();
         ctx.set_pending_imprint_year(&caps[1]);
@@ -2196,6 +2219,73 @@ fn strip_imprint_years(ctx: &mut ParseContext, mut s: String) -> String {
 }
 
 // ---- Step 11: stripNullBetweenEpithets ----
+
+/// An ex-author in square brackets, `Oken, 1817 [ex Cuvier]`, written in round ones like `Oken, 1817
+/// (ex Cuvier)`.
+static SQUARE_BRACKETED_EX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[(?-u:\s*)(ex\.?(?-u:\s+)\p{Lu}[^\[\]()]*)\]").unwrap());
+
+/// An `ex` citation with a year on both sides: `Vaucher 1803 ex Bornet & Flahault 1888`. Groups 1 and
+/// 2 the authors before the `ex` and their year, 3 and 4 those after it.
+static EX_WITH_TWO_YEARS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(\p{Lu}[^\d()\[\]]*?)((?-u:\s*),?(?-u:\s*)(?-u:\b(?:1[5-9]|20)\d\d))(?-u:\s*),?(?-u:\s+)ex\.?(?-u:\s+)",
+        r"(\p{Lu}[^\d()\[\]]*?)((?-u:\s*),?(?-u:\s*)(?-u:\b(?:1[5-9]|20)\d\d\b))",
+    ))
+    .unwrap()
+});
+
+/// Leaves an `ex` citation one year, that of the authors who published the name; the other became
+/// its imprint year. They are the later ones: Bornet and Flahault, 1888, made Vaucher's name of 1803
+/// available, whose year is named in a warning. Where the first year is the later one the authors stand the other way round, as
+/// bacteriologists cite a revived name, `Palleroni and Holmes 1981 ex Burkholder 1950` (ICNP Rule
+/// 33c). Rust-only.
+fn settle_ex_citation(ctx: &mut ParseContext, s: String) -> String {
+    if !s.contains("ex") {
+        return s;
+    }
+    let s = SQUARE_BRACKETED_EX.replace_all(&s, "($1)").into_owned();
+    let Some(caps) = EX_WITH_TWO_YEARS.captures(&s) else {
+        return s;
+    };
+    let whole = caps.get(0).unwrap();
+    let year = |g: usize| caps[g].trim_start_matches([',', ' ']).to_string();
+    let (first, second) = (year(2), year(4));
+    // the genus and epithets before the first author stay where they are
+    let author = caps.get(1).unwrap();
+    let start = if whole.start() == 0 && s.starts_with(char::is_uppercase) {
+        author.start()
+            + NAME_BEFORE_AUTHOR
+                .find(author.as_str())
+                .map_or(0, |m| m.end())
+    } else {
+        author.start()
+    };
+    let before = &s[start..author.end()];
+    if first > second
+        && before.split_whitespace().any(|w| {
+            w.starts_with(char::is_lowercase)
+                && !matches!(w, "et" | "and" | "al." | "al")
+                && !token::is_particle(w)
+        })
+    {
+        // an infraspecific epithet with its species' author
+        return s;
+    }
+    let (kept, dropped) = if first > second {
+        (format!("{} ex {before}{}", &caps[3], &caps[2]), second)
+    } else {
+        (format!("{before} ex {}{}", &caps[3], &caps[4]), first)
+    };
+    ctx.name
+        .add_warning(&format!("{}{dropped}", warnings::REMOVED_PREFIX));
+    format!("{}{kept}{}", &s[..start], &s[whole.end()..])
+}
+
+/// Genus, subgenus, epithets and rank markers up to the first capital after them.
+static NAME_BEFORE_AUTHOR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^\p{Lu}[\p{Ll}\-]+(?-u:\s+)(?:\(\p{Lu}[\p{Ll}\-]+\)(?-u:\s+))?(?:\p{Ll}[\p{Ll}\-]*\.?(?-u:\s+))*").unwrap()
+});
 
 /// Java NULL_EPITHET_TEST (StripAndStash.java:324-325): `.*[a-z]\s+null\s+[a-z]+.*`, no
 /// flags. Has `\s` (x2), no `\p{...}`, unescaped wildcard `.*` bookends -> only `\s`
@@ -3503,6 +3593,26 @@ fn decode_letter_entities(s: &str) -> std::borrow::Cow<'_, str> {
         };
         decoded.map_or_else(|| c[0].to_string(), String::from)
     })
+}
+
+/// The tags of text formatting.
+static FORMATTING_TAG: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)</?(?:i|em|b|strong|u|sup|sub|small|span|font|p|br|div|a)(?:\s[^<>]*)?/?>")
+        .unwrap()
+});
+
+/// Takes formatting tags and the extinct dagger off before the string is classified. Preflight reads
+/// it from its first letter to its last, so `<i>Abies</i> incertae sedis` and `†Allosaurus indet.`
+/// were rejected as placeholders, and `<i>Cisticola</i> unnamed` was the species "unnamed". Other
+/// brackets, `<Unspecified Agent>`, stay for [`strip_angle_bracket_authorship`]. Rust-only.
+pub(crate) fn strip_markup(ctx: &mut ParseContext) {
+    if ctx.working.contains('<') && FORMATTING_TAG.is_match(&ctx.working) {
+        let plain = FORMATTING_TAG.replace_all(&ctx.working, "").into_owned();
+        ctx.working = java_trim(&MULTI_SPACE.replace_all(&plain, " ")).to_string();
+        ctx.name.add_warning(warnings::XML_TAGS);
+    }
+    let working = std::mem::take(&mut ctx.working);
+    ctx.working = strip_extinct_dagger(ctx, working);
 }
 
 /// Java `StripAndStash.stripHtml` (StripAndStash.java:940-961). Strips HTML tags (keeping
@@ -5352,7 +5462,7 @@ fn strip_pro_sp_annotation(_ctx: &mut ParseContext, s: String) -> String {
 /// (Approved Lists 1980) emend. Kim 2000`, 301 rows), which Java left for the authors.
 static APPROVED_LISTS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)(?-u:\s*\(\s*Approved\s+Lists,?\s+(\d{4})\s*\)\s*\.?\s*)(?:,?(?-u:\s*)(emend\b.*))?$",
+        r"(?i)(?-u:(?:\s*\(|,?\s+)\s*Approved\s+Lists,?\s+(\d{4})\s*\)?\s*\.?\s*)(?:,?(?-u:\s*)(emend\b.*))?$",
     )
     .unwrap()
 });
@@ -5467,6 +5577,12 @@ static CAPITALISED_ET_AL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(\s)(?:Et|ET|et)(?-u:\s+)(?:Al|AL)\b\.?|(\s)(?:Et|ET)(?-u:\s+)al\b\.?").unwrap()
 });
 
+/// "And others" written out, in Latin, English or Spanish: `Smith et alii`, `Smith and others`, `Smith
+/// y col.` The last word was an author.
+static AND_OTHERS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?-u:\s+)(?:(?:and|&|et)(?-u:\s+)(?:others\b|alii\b|aliis\b|coll?\.)|y(?-u:\s+)(?:col\.|cols\.|otros\b))").unwrap()
+});
+
 /// Spell a glued [`GLUED_ET_AL`] or a [`CAPITALISED_ET_AL`] as "et al.", which the authorship
 /// parser reads as the closing "al." author — the "&"/"and" some sources put in front of it is
 /// then read as the "et".
@@ -5477,9 +5593,8 @@ fn normalise_glued_et_al(_ctx: &mut ParseContext, s: String) -> String {
 /// [`normalise_glued_et_al`] for any string — also run on a separately supplied authorship.
 fn normalise_glued_et_al_str(s: &str) -> String {
     let s = GLUED_ET_AL.replace_all(s, "${1}et al.");
-    CAPITALISED_ET_AL
-        .replace_all(&s, "${1}${2}et al.")
-        .into_owned()
+    let s = CAPITALISED_ET_AL.replace_all(&s, "${1}${2}et al.");
+    AND_OTHERS.replace_all(&s, " et al.").into_owned()
 }
 
 // ---- Step 38: stripColonConceptReference ----
@@ -6586,6 +6701,8 @@ fn strip_aggregate_suffix(ctx: &mut ParseContext, s: String) -> String {
             || marker == "aggregate"
             || marker.starts_with("species "))
             && !rest.is_empty()
+            // a separate authorship, "L. agg.": the name string has the epithet already
+            && ctx.name.specific_epithet.is_none()
             && rest
                 .split_whitespace()
                 .all(|w| w.starts_with(|c: char| c.is_uppercase() || c == '('))
@@ -6915,9 +7032,11 @@ static IN_AUTHOR_IN_PARENS: LazyLock<Regex> = LazyLock::new(|| {
 /// Java IN_AUTHOR_YEAR (StripAndStash.java:241-242): `,?\s*(\d{3,4})\s*\.?\s*$`, no flags. Has
 /// `\s`/`\d`, no `\p{...}`, no unescaped wildcard -> whole pattern ASCII-scoped. Shared between
 /// `strip_in_author_in_parens` (this step) and `strip_in_author_citation` (step 48, below),
-/// same as Java's own single static field.
-static IN_AUTHOR_YEAR: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?-u:,?\s*(\d{3,4}[a-z]?)\s*\.?\s*)$").unwrap());
+/// same as Java's own single static field. Of a range of years, group 2, the first is the name's, as
+/// in an authorship without a citation. Rust-only: Java took the last of `1880-1885`.
+static IN_AUTHOR_YEAR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?-u:,?\s*(\d{3,4}[a-z]?)(-\d{2,4}(?:,\s*\d{4}-\d{2,4})*)?\s*\.?\s*)$").unwrap()
+});
 
 /// Java `StripAndStash.stripInAuthorInParens` (StripAndStash.java:1402-1428). An "in
 /// <publication>" citation INSIDE a parenthesised basionym ("Hypsicera femoralis (Geoffroy in
@@ -6955,6 +7074,9 @@ fn strip_in_author_in_parens(ctx: &mut ParseContext, s: String) -> String {
             ctx.set_pending_in_authors(true, in_citation::team(&reference));
             let new_parens = match IN_AUTHOR_YEAR.captures(&reference) {
                 Some(ym) if !YEAR_4DIGIT.is_match(&bas_part) => {
+                    if ym.get(2).is_some() {
+                        ctx.name.add_warning(warnings::YEAR_INTERPRETED);
+                    }
                     format!("({bas_part}, {})", &ym[1])
                 }
                 _ => format!("({bas_part})"),
@@ -7038,6 +7160,9 @@ fn strip_in_author_citation(ctx: &mut ParseContext, s: String) -> String {
             }
             if let Some(ym) = IN_AUTHOR_YEAR.captures(&reference) {
                 ctx.set_pending_publication_year(&ym[1]);
+                if ym.get(2).is_some() {
+                    ctx.name.add_warning(warnings::YEAR_INTERPRETED);
+                }
             }
             return java_trim(&s[..whole.start()]).to_string();
         }
@@ -8485,11 +8610,12 @@ fn on_authorship(
 /// `or`, `/`), imprint years, hyphens and homoglyphs, angle-bracketed placeholders, HTML, `hort.`,
 /// the extinct dagger and a bracketed synonym (`[= Grislea L. 1753]`). In `run`'s order.
 pub(crate) fn strip_authorship_leading_steps(ctx: &mut ParseContext, s: String) -> String {
-    let steps: [fn(&mut ParseContext, String) -> String; 26] = [
+    let steps: [fn(&mut ParseContext, String) -> String; 27] = [
         close_bracket_after_year,
         repair_colon_diacritics,
         flag_uncertain_authorship,
         strip_imprint_years,
+        settle_ex_citation,
         normalise_hyphens,
         replace_homoglyphs,
         strip_angle_bracket_authorship,

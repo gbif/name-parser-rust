@@ -1039,3 +1039,24 @@ fn an_authorship_after_sensu_stricto() {
             .nothing_else();
     }
 }
+
+#[test]
+fn pro_parte_before_a_note() {
+    // "L.p.p." was the author
+    for name in ["Aus bus L. p.p. non Mill.", "Aus bus L., p.p., non Mill."] {
+        assert_name(name)
+            .species("Aus", "bus")
+            .comb_authors(None, &["L."])
+            .sensu("non Mill.")
+            .doubtful()
+            .nothing_else();
+    }
+}
+
+#[test]
+fn an_aggregate_marker_in_the_authorship() {
+    assert_name_auth("Aus bus", "L. agg.")
+        .binomial("Aus", None, "bus", Rank::SpeciesAggregate)
+        .comb_authors(None, &["L."])
+        .nothing_else();
+}

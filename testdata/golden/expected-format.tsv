@@ -11,7 +11,7 @@ Conocybe nigrescens Hauskn. & Gubitz, 2006	true	Conocybe nigrescens Hauskn. & Gu
 Cantharus lineolatus Valenciennes in Cuvier & Valenciennes, 1830	true	Cantharus lineolatus Valenciennes in Cuvier & Valenciennes, 1830	Cantharus lineolatus	Cantharus lineolatus	Cantharus lineolatus Valenciennes in Cuvier & Valenciennes, 1830	Valenciennes in Cuvier & Valenciennes, 1830
 Clitocybe explanata Velen., 1920	true	Clitocybe explanata Velen., 1920	Clitocybe explanata	Clitocybe explanata	Clitocybe explanata Velen., 1920	Velen., 1920
 Gemmata Franzmann & Skerman, 1985, 1984	true	Gemmata Franzmann & Skerman, 1985 [1984]	Gemmata	Gemmata	Gemmata Franzmann & Skerman, 1985 [1984]	Franzmann & Skerman, 1985 [1984]
-Nitzschia linearis var. subsigmoidea Grunow in Van Heurck, 1880-1885, 1882-1885	true	Nitzschia linearis var. subsigmoidea Grunow, 1885	Nitzschia linearis var. subsigmoidea	Nitzschia linearis subsigmoidea	Nitzschia linearis var. subsigmoidea Grunow, 1885	Grunow, 1885
+Nitzschia linearis var. subsigmoidea Grunow in Van Heurck, 1880-1885, 1882-1885	true	Nitzschia linearis var. subsigmoidea Grunow, 1880	Nitzschia linearis var. subsigmoidea	Nitzschia linearis subsigmoidea	Nitzschia linearis var. subsigmoidea Grunow, 1880	Grunow, 1880
 Amphora gracilis f. parva Truan y Luard, 1884	true	Amphora gracilis f. parva Truan y Luard, 1884	Amphora gracilis f. parva	Amphora gracilis parva	Amphora gracilis f. parva Truan y Luard, 1884	Truan y Luard, 1884
 Fragilaria maxima O'Meara, 1876, 1875	true	Fragilaria maxima O'Meara, 1876 [1875]	Fragilaria maxima	Fragilaria maxima	Fragilaria maxima O'Meara, 1876 [1875]	O'Meara, 1876 [1875]
 Elassystremma michielsi VandenSpiegel & Golovatch, 2003, 2004	true	Elassystremma michielsi VandenSpiegel & Golovatch, 2003 [2004]	Elassystremma michielsi	Elassystremma michielsi	Elassystremma michielsi VandenSpiegel & Golovatch, 2003 [2004]	VandenSpiegel & Golovatch, 2003 [2004]
@@ -4681,7 +4681,7 @@ Mom.alpium (Osbeck, 1778)	true	Mom. alpium (Osbeck, 1778)	Mom. alpium	Mom. alpiu
 Gen. et n. sp. Kaimatira Pumice Sand, Marton N ~1 Ma	false					
 Genn. et n. sp. Kaimatira Pumice Sand, Marton N ~1 Ma	false					
 Incertae sedis	false					
-</i>Hipponicidae<i> incertae sedis</i>	false					
+</i>Hipponicidae<i> incertae sedis</i>	true	Hipponicidae incertae sedis	Hipponicidae incertae sedis	Hipponicidae	Hipponicidae incertae sedis	
 incertae sedis	false					
 Inc.   sed.	false					
 inc.sed.	false					

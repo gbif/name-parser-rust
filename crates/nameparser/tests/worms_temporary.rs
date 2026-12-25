@@ -53,12 +53,15 @@ fn incertae_sedis_variants_are_placeholders() {
             .phrase(phrase)
             .nothing_else();
     }
-    for name in [
-        "Cephalopoda <i>incertae sedis</i>",
-        "[unassigned] Decapodiformes",
-    ] {
-        assert_unparsable(name, NameType::Placeholder);
-    }
+    // the tags change nothing, they used to hide the taxon
+    assert_placeholder("Cephalopoda <i>incertae sedis</i>")
+        .taxon("Cephalopoda")
+        .taxon_rank(Rank::Unranked)
+        .rank(Rank::Unranked)
+        .phrase("incertae sedis")
+        .warning(&[warnings::XML_TAGS])
+        .nothing_else();
+    assert_unparsable("[unassigned] Decapodiformes", NameType::Placeholder);
 }
 
 #[test]

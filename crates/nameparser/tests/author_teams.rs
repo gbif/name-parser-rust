@@ -481,3 +481,113 @@ fn a_title_after_an_author_stays_one() {
         .published_in_year(Some(2010))
         .nothing_else();
 }
+
+#[test]
+fn an_ex_citation_in_the_basionym_brackets_with_an_author_behind_them() {
+    // turned round when nobody followed the bracket only
+    assert_name("Aus bus (Oken, 1817 ex Cuvier) Smith, 1900")
+        .species("Aus", "bus")
+        .bas_authors(Some("1817"), &["Oken"])
+        .bas_ex_authors(Some("1817"), &["Cuvier"])
+        .comb_authors(Some("1900"), &["Smith"])
+        .nothing_else();
+}
+
+#[test]
+fn an_ex_author_in_square_brackets() {
+    // as "Oken, 1817 (ex Cuvier)"
+    assert_name("Chromis Oken, 1817 [ex Cuvier]")
+        .monomial("Chromis")
+        .comb_authors(Some("1817"), &["Oken"])
+        .comb_ex_authors(&["Cuvier"])
+        .nothing_else();
+}
+
+#[test]
+fn an_ex_citation_with_two_years() {
+    // the year is the publishing authors', 1888 is no imprint year of 1803 (ICN Art. 13.1(e))
+    assert_name("Nostoc commune Vaucher 1803 ex Bornet & Flahault 1888")
+        .species("Nostoc", "commune")
+        .comb_authors(Some("1888"), &["Bornet", "Flahault"])
+        .comb_ex_authors(&["Vaucher"])
+        .warning(&["Removed: 1803"])
+        .nothing_else();
+    // ICNP Rule 33c, Note 2: the later year tells that the authors come first
+    assert_name(
+        "Burkholderia cepacia (Palleroni and Holmes 1981 ex Burkholder 1950) Yabuuchi et al. 1993",
+    )
+    .species("Burkholderia", "cepacia")
+    .bas_authors(Some("1981"), &["Palleroni", "Holmes"])
+    .bas_ex_authors(Some("1981"), &["Burkholder"])
+    .comb_authors(Some("1993"), &["Yabuuchi", "al."])
+    .warning(&["Removed: 1950"])
+    .nothing_else();
+}
+
+#[test]
+fn and_others_written_out() {
+    for others in ["et alii", "and others", "y col.", "et coll."] {
+        assert_name(&format!("Aus bus Smith {others}, 1990"))
+            .species("Aus", "bus")
+            .comb_authors(Some("1990"), &["Smith", "al."])
+            .nothing_else();
+    }
+}
+
+#[test]
+fn authors_opening_in_lower_case() {
+    // the first word was an infraspecific epithet
+    for (author, parsed) in [
+        ("al-Safadi", "al-Safadi"),
+        ("van't Hart", "van't Hart"),
+        ("op de Beeck", "op de Beeck"),
+        ("uit den Boogaart", "uit den Boogaart"),
+        ("am Ende", "am Ende"),
+        ("ibn Tattou", "ibn Tattou"),
+        ("vanderHoeven", "van der Hoeven"),
+        ("dOrbigny", "d'Orbigny"),
+    ] {
+        assert_name(&format!("Aus bus {author}, 1900"))
+            .species("Aus", "bus")
+            .comb_authors(Some("1900"), &[parsed])
+            .nothing_else();
+    }
+    // an epithet with a capital after the hyphen is none
+    assert_name("Aster novae-Angliae L.")
+        .species("Aster", "novae-Angliae")
+        .comb_authors(None, &["L."])
+        .nothing_else();
+}
+
+#[test]
+fn several_initials_sharing_a_surname() {
+    assert_name("Aus bus P.L. & H.M. Crouan")
+        .species("Aus", "bus")
+        .comb_authors(None, &["P.L.Crouan", "H.M.Crouan"])
+        .nothing_else();
+    // Humboldt, Bonpland & Kunth
+    assert_name("Aus bus H.B.K. & D. Löve")
+        .species("Aus", "bus")
+        .comb_authors(None, &["H.B.K.", "D.Löve"])
+        .nothing_else();
+}
+
+#[test]
+fn a_bracket_with_an_author_and_an_apostrophe_is_no_subgenus() {
+    assert_name("Cerithium (d'Orbigny) Smith, 1900")
+        .monomial("Cerithium")
+        .bas_authors(None, &["d'Orbigny"])
+        .comb_authors(Some("1900"), &["Smith"])
+        .nothing_else();
+    assert_name("Polyporus (Fr.) d'Archiac")
+        .monomial("Polyporus")
+        .bas_authors(None, &["Fr."])
+        .comb_authors(None, &["d'Archiac"])
+        .nothing_else();
+    // of two brackets the second is the basionym author's
+    assert_name("Artemisia (Junceum) (Poljakov) Filatova")
+        .infrageneric_at("Artemisia", Rank::InfragenericName, "Junceum")
+        .bas_authors(None, &["Poljakov"])
+        .comb_authors(None, &["Filatova"])
+        .nothing_else();
+}

@@ -1562,10 +1562,22 @@ fn shared_surname<'a>(cur: &str, next: &'a str) -> Option<&'a str> {
         let mut cs = s.chars();
         cs.next().is_some_and(char::is_uppercase) && cs.next() == Some('.')
     };
-    if cur.chars().count() != 2 || !one_initial(cur) || !one_initial(next) {
+    // or as many of two or three on both sides, `P.L. & H.M.Crouan`; "H.B.K." before `D.Löve` are
+    // Humboldt, Bonpland and Kunth
+    let initials = |s: &str| {
+        let mut rest = s;
+        let mut n = 0;
+        while one_initial(rest) {
+            rest = rest[rest.find('.').expect("just seen") + 1..].trim_start();
+            n += 1;
+        }
+        (n, s.len() - rest.len())
+    };
+    let ((n, end), (next_n, surname)) = (initials(cur), initials(next));
+    if n == 0 || end != cur.len() || n != next_n {
         return None;
     }
-    let surname = next[next.find('.')? + 1..].trim_start();
+    let surname = &next[surname..];
     let mut cs = surname.chars();
     (cs.next().is_some_and(char::is_uppercase) && cs.next().is_some_and(char::is_lowercase))
         .then_some(surname)

@@ -555,7 +555,8 @@ pub fn find_boundary(tokens: &[Token], ctx: &ParseContext) -> usize {
                     i += 1;
                     continue;
                 }
-                let weak_particle = is_weak_particle_before_surname(tokens, i);
+                let weak_particle = is_weak_particle_before_surname(tokens, i)
+                    && (have_epithet || !is_epithet_shaped_particle(w));
                 if token::is_particle(&t.text)
                     || looks_like_apostrophe_particle(&t.text)
                     || weak_particle
@@ -701,6 +702,8 @@ pub fn find_boundary(tokens: &[Token], ctx: &ParseContext) -> usize {
                                 nx.kind == TokenKind::Word
                                     && starts_lower(nx)
                                     && !token::is_particle(&nx.text)
+                                    // "Polyporus (Fr.) d'Archiac"
+                                    && !looks_like_apostrophe_particle(&nx.text)
                             })
                         };
                         // a nothospecies' hybrid sign may stand before it: "Sorbus (Aria) × hybrida"
@@ -725,8 +728,13 @@ pub fn find_boundary(tokens: &[Token], ctx: &ParseContext) -> usize {
                         let code = ctx.requested_code;
                         let subgenus = if trailing_is_epithet {
                             true
-                        } else if abbreviated {
+                        } else if abbreviated || looks_like_apostrophe_particle(&tokens[j].text) {
                             false
+                        } else if next.is_some_and(|nx| nx.kind == TokenKind::OpenParen) {
+                            // of two brackets the second is the basionym author's, "Artemisia
+                            // (Junceum) (Poljakov) Filatova", unless the first is one for certain,
+                            // "Drepanolejeunea (Spruce) (Steph.)"
+                            !BASIONYM_AUTHORS.contains(tokens[j].text.as_str())
                         } else if !has_trailing
                             || nominotypical
                             || rank_requests_infragen
@@ -946,7 +954,16 @@ fn particle_is_epithet(
 /// "den", "dem" and "ver": particles the table lacks, since they are epithets too ("Agnetina den",
 /// "Gnathopleustes den (Barnard 1969)").
 fn is_weak_particle(word: &str) -> bool {
-    matches!(word, "den" | "dem" | "ver")
+    matches!(word, "den" | "dem" | "ver") || is_epithet_shaped_particle(word)
+}
+
+/// More of them, Dutch, German, Swedish and Arabic, which are only read as particles behind a species
+/// epithet: `van't Hart`, `op de Beeck`, `uit den Boogaart`, `am Ende`, `av Hård`, `ibn Tattou`.
+fn is_epithet_shaped_particle(word: &str) -> bool {
+    matches!(
+        word,
+        "op" | "uit" | "aan" | "am" | "av" | "al" | "ibn" | "van't" | "in't" | "op't"
+    )
 }
 
 /// A weak particle at `i` starts an author only right before a capitalised surname ("Metrocoris
@@ -961,8 +978,13 @@ fn is_weak_particle_before_surname(tokens: &[Token], i: usize) -> bool {
         })
         && tokens.get(i + 4).is_some_and(|d| d.kind == TokenKind::Dot);
     is_weak_particle(&tokens[i].text)
-        && tokens
-            .get(i + 1)
+        // "op de Beeck", "uit den Boogaart"
+        && tokens[i + 1..]
+            .iter()
+            .take(3)
+            .find(|nx| {
+                !(token::is_particle(&nx.text) || is_weak_particle(&nx.text)) || starts_upper(nx)
+            })
             .is_some_and(|nx| nx.kind == TokenKind::Word && starts_upper(nx))
         && !initials_after_comma
 }
@@ -1628,7 +1650,19 @@ pub fn is_apostrophe_particle(s: &str) -> bool {
 /// least one character precedes the apostrophe" is a zero-vs-nonzero question — the byte
 /// offset agrees with Java's UTF-16 code-unit index on that question regardless of what
 /// (possibly multi-byte/astral) characters precede it.
+///
+/// Rust-only: so does an Arabic article joined to the surname by a hyphen, `al-Safadi`, `el-Hadidi`.
+/// Other capitals after a hyphen are an epithet's: `novae-Angliae`.
 fn looks_like_apostrophe_particle(s: &str) -> bool {
+    if let Some((article, surname)) = s.split_once('-') {
+        if matches!(
+            article,
+            "al" | "el" | "as" | "ad" | "ar" | "at" | "az" | "ul" | "ibn" | "abu"
+        ) && surname.starts_with(char::is_uppercase)
+        {
+            return true;
+        }
+    }
     let Some(apo) = s.find('\'') else {
         return false;
     };

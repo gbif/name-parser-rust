@@ -265,10 +265,14 @@ fn no_parsing_genera_abbreviated_to3_letters_too_rare() {
 fn no_parsing_incertae_sedis() {
     // group: No parsing -- incertae sedis
     assert_unparsable("Incertae sedis", NameType::Placeholder);
-    assert_unparsable(
-        "</i>Hipponicidae<i> incertae sedis</i>",
-        NameType::Placeholder,
-    );
+    // anchored on its taxon, as it is without the tags (#185)
+    assert_placeholder("</i>Hipponicidae<i> incertae sedis</i>")
+        .taxon("Hipponicidae")
+        .taxon_rank(Rank::Unranked)
+        .rank(Rank::Unranked)
+        .phrase("incertae sedis")
+        .warning(&[warnings::XML_TAGS])
+        .nothing_else();
     assert_unparsable("incertae sedis", NameType::Placeholder);
     assert_unparsable("Inc.   sed.", NameType::Placeholder);
     assert_unparsable("inc.sed.", NameType::Placeholder);

@@ -184,6 +184,7 @@ pub fn run(
         ctx.name.add_warning(warnings::LONG_NAME);
     }
     split_glued_phrase_name(&mut ctx);
+    stripandstash::strip_markup(&mut ctx);
 
     // a taxon split off a placeholder that is no name itself leaves the placeholder as it was:
     // `Viruses incertae sedis`, `Mediterranean clade incertae sedis`
@@ -704,9 +705,10 @@ fn qualify_trailing_doubt(ctx: &mut ParseContext) {
 /// `auct. misspelling for 'immatura'`, `lapsus`, `auct. err.`, `Filograna auct. misspelling`,
 /// `species name widely misspelled as diagramma`.
 /// A year before an `ex` and none after it: `Walbaum, 1792 ex Klein`, `(Owen, 1833 ex Leach)`.
-/// Group 1 is the comma before the year, if any.
+/// Group 1 is the comma before the year, if any. What follows its bracket is another author's:
+/// `(Oken, 1817 ex Cuvier) Smith, 1900`.
 static YEAR_BEFORE_EX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(,?)(?-u:\s*)(?:1[5-9]\d\d|20[0-2]\d)\)?(?-u:\s*),?(?-u:\s+)ex\.?(?-u:\s+)\p{Lu}[^\d()]*\)?(?-u:\s*)$")
+    Regex::new(r"(,?)(?-u:\s*)(?:1[5-9]\d\d|20[0-2]\d)\)?(?-u:\s*),?(?-u:\s+)ex\.?(?-u:\s+)\p{Lu}[^\d()]*(?:\).*)?$")
         .unwrap()
 });
 
