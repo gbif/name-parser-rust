@@ -9,6 +9,7 @@ use crate::rx::Regex;
 
 use crate::model::{NamePart, NameType, NomCode, ParseError, Rank, State};
 use crate::pipeline::ParseContext;
+use crate::token::is_initial_x;
 use crate::unicode::java_trim;
 use crate::viral::is_viral;
 
@@ -1354,6 +1355,9 @@ fn looks_like_hybrid_formula(s: &str) -> bool {
             continue;
         }
         if i == 0 || cs[i - 1].1 != ' ' {
+            continue;
+        }
+        if ascii_x && is_initial_x(s, cs[i].0) {
             continue;
         }
         // Right of cross must be whitespace-separated; otherwise ×x is a notho marker

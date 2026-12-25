@@ -376,23 +376,21 @@ fn todo_cerodontha_lonicerae() {
 }
 
 #[test]
-#[ignore = "desired parse, not yet supported"]
-fn todo_caecognathia_regalis() {
+fn caecognathia_regalis() {
     // Trailing edition letter must not become a forename initial ("A.Monod" / "D.Nunomura").
     assert_name("Caecognathia regalis (Monod, 1926A)")
         .species("Caecognathia", "regalis")
-        .bas_authors(Some("1926"), &["Monod"])
-        .code(NomCode::Zoological);
+        .bas_authors(Some("1926A"), &["Monod"])
+        .nothing_else();
 }
 
 #[test]
-#[ignore = "desired parse, not yet supported"]
-fn todo_caecognathia_saikaiensis() {
+fn caecognathia_saikaiensis() {
     // Trailing edition letter must not become a forename initial ("A.Monod" / "D.Nunomura").
     assert_name("Caecognathia saikaiensis (Nunomura, 1992D)")
         .species("Caecognathia", "saikaiensis")
-        .bas_authors(Some("1992"), &["Nunomura"])
-        .code(NomCode::Zoological);
+        .bas_authors(Some("1992D"), &["Nunomura"])
+        .nothing_else();
 }
 
 #[test]

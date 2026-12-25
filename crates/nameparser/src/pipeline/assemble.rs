@@ -515,7 +515,7 @@ pub(crate) fn is_unlikely_year(year: Option<&str>) -> bool {
     }
     // the letter of "1961a" tells apart works of the same year
     let year = year
-        .strip_suffix(|c: char| c.is_ascii_lowercase())
+        .strip_suffix(|c: char| c.is_ascii_alphabetic())
         .unwrap_or(year);
     if !YEAR_4DIGIT.is_match(year) {
         return true;
