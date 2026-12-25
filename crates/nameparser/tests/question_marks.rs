@@ -270,3 +270,51 @@ fn a_question_mark_no_step_placed_still_doubts_the_name() {
         assert!(!pn.doubtful, "{name}");
     }
 }
+
+#[test]
+fn between_a_rank_marker_and_its_epithet() {
+    // was a phrase "?plicatus", or left unparsed
+    for name in [
+        "Rubus fruticosus subsp. ?plicatus",
+        "Rubus fruticosus subsp. ? plicatus",
+        "Rubus fruticosus subsp. (?) plicatus",
+    ] {
+        assert_name(name)
+            .infra_species("Rubus", "fruticosus", Rank::Subspecies, "plicatus")
+            .qualifiers(&[(NamePart::Infraspecific, "?")])
+            .type_(NameType::Informal)
+            .doubtful()
+            .warning(&[warnings::QUESTION_MARKS_REMOVED])
+            .nothing_else();
+    }
+}
+
+#[test]
+fn a_qualifier_inside_the_subgenus_brackets() {
+    // "cf. Rubus" was the author of the basionym
+    assert_name("Rubus (cf. Rubus) fruticosus")
+        .species_ig("Rubus", "Rubus", "fruticosus")
+        .qualifiers(&[(NamePart::Infrageneric, "cf.")])
+        .type_(NameType::Informal)
+        .nothing_else();
+}
+
+#[test]
+fn letters_lost_at_the_hyphen_of_a_double_surname() {
+    // was "Petrovi Obradovi", without a warning
+    assert_name("Aphis myrsinitidis Petrovi?-Obradovi? & Leclant, 1998")
+        .species("Aphis", "myrsinitidis")
+        .comb_authors(Some("1998"), &["Petrovi?-Obradovi?", "Leclant"])
+        .warning(&[warnings::UNUSUAL_CHARACTERS])
+        .nothing_else();
+}
+
+#[test]
+fn before_the_year_it_stays_with_the_year() {
+    for name in ["Aus bus Smith, ?1978", "Aus bus Smith, 1978?"] {
+        assert_name(name)
+            .species("Aus", "bus")
+            .comb_authors(Some("1978?"), &["Smith"])
+            .nothing_else();
+    }
+}

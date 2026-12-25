@@ -54,6 +54,8 @@ use unicode_normalization::UnicodeNormalization;
 /// doc.
 pub(crate) fn run(ctx: &mut ParseContext) {
     let mut s = ctx.working.clone();
+    s = hyphenate_letter_epithet(s);
+    s = repair_citation_shapes(ctx, s);
     s = stash_trailing_identifier(ctx, s);
     s = close_bracket_after_year(ctx, s);
     s = repair_colon_diacritics(ctx, s);
@@ -67,6 +69,7 @@ pub(crate) fn run(ctx: &mut ParseContext) {
     s = normalise_spelt_out_markers(s);
     s = strip_leading_genus_qualifier(ctx, s);
     s = strip_bracketed_genus_doubt(ctx, s);
+    s = qualify_bracketed_doubt(ctx, s);
     s = strip_shouted_vernacular(ctx, s);
     s = stash_family_designation(ctx, s);
     s = stash_genus_designation(ctx, s);
@@ -378,6 +381,143 @@ fn extract_generic_author(ctx: &mut ParseContext, s: String) -> String {
 
 // ---- Step 3: stripQuotedMonomial ----
 
+/// An epithet opening with the letter a mark on the wing or shell has the shape of, written without
+/// its hyphen: `Xestia c nigrum`, `Curculio c.album`, `Agrotis c.-nigrum`, `Papilio C album` (ICZN
+/// Art. 32.5.2.4.3 has `c-album`). Group 1 the genus and its subgenus, group 2 the letter, group 3
+/// what separates it, group 4 the word, group 5 what follows.
+static LETTER_EPITHET: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\p{Lu}(?:\p{Ll}[\p{Ll}\-]+|\p{Ll}{0,3}\.)(?:(?-u:\s+)\(\p{Lu}\p{Ll}+\))?(?-u:\s+))([A-Za-z])(\.(?-u:\s*)-?|(?-u:\s+)|-(?-u:\s+))(\p{Ll}{4,})((?:[\s,(].*)?)$").unwrap()
+});
+
+/// The second part of most of those epithets, a colour or the mark itself.
+static LETTER_EPITHET_COLOUR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:alb|nigr|atr|aure|aurat|argente|flav|rubr|rufe?|gris|fusc|fulv|graec|brunne|lute|cinere|purpure|viride?|notat|signat|insignit|inscript|punct|macul|liter|litter|duple)(?:um|us|a|os?um|os?us|os?a|is|e|x|at[ua][ms]?|ata)$").unwrap()
+});
+
+/// Puts the hyphen of a [`LETTER_EPITHET`] back. The letter was the epithet, `nigrum` an infraspecific
+/// one or the author. A letter that stands for something else is taken only before a colour or a mark:
+/// a capital, one that numbers a variety (`a`, `b`), or a dotted one that is a rank (`f. alba`), as a
+/// hybrid's `x` never. Rust-only.
+fn hyphenate_letter_epithet(s: String) -> String {
+    let Some(caps) = LETTER_EPITHET.captures(&s) else {
+        return s;
+    };
+    let (letter, dotted, word) = (&caps[2], caps[3].starts_with('.'), &caps[4]);
+    let colour = LETTER_EPITHET_COLOUR.is_match(word);
+    let epithet = match letter {
+        "x" | "X" => false,
+        "a" | "b" | "f" | "m" | "v" | "s" | "t" if dotted => false,
+        "a" | "b" => colour,
+        _ if letter.starts_with(char::is_uppercase) => colour,
+        _ => {
+            colour
+                || !(dotted
+                    || token::is_particle(word)
+                    || is_rank_marker_word(word)
+                    || matches!(
+                        word,
+                        "strain"
+                            | "isolate"
+                            | "clone"
+                            | "type"
+                            | "group"
+                            | "complex"
+                            | "species"
+                            | "clade"
+                            | "lineage"
+                            | "race"
+                            | "auct"
+                            | "auctt"
+                            | "auctorum"
+                            | "sensu"
+                            | "non"
+                            | "emend"
+                            | "form"
+                            | "morph"
+                    ))
+        }
+    };
+    if !epithet {
+        return s;
+    }
+    let tail = caps.get(5).map_or("", |m| m.as_str());
+    format!("{}{}-{word}{tail}", &caps[1], letter.to_lowercase())
+}
+
+/// `ap.` for `apud` between two authors: `Maxim. ap. Syr.`.
+static APUD_ABBREVIATED: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"([\p{L}\d.)])(?-u:\s+)ap\.(?-u:\s+)(\p{Lu})").unwrap());
+
+/// The date a database keeps for the year, written behind the authorship: `(Herz, 1903), 1903-01-01`.
+/// Group 1 is the name with its authorship, group 2 the year of the date.
+static EXPORTED_DATE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(.*\p{L}.*?),?(?-u:\s+)((?-u:\d{4}))-(?-u:\d{2})-(?-u:\d{2})$").unwrap()
+});
+
+/// A semicolon for the comma before a rank marker: `Abies alba; var. alpina`.
+static SEMICOLON_BEFORE_MARKER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(\p{Ll});(?-u:\s*)((?:subsp|ssp|var|subvar|f|forma)\.(?-u:\s*)\p{Ll})").unwrap()
+});
+
+/// A question mark before the year: `Smith, ?1978`.
+static QMARK_BEFORE_YEAR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"([\p{L}.)],?(?-u:\s+))\?(?-u:\s*)((?-u:\d{4}))(?-u:\b)").unwrap()
+});
+
+/// Four small shapes of an authorship: [`APUD_ABBREVIATED`], glued into the author before;
+/// [`EXPORTED_DATE`], one more year or an imprint year; [`SEMICOLON_BEFORE_MARKER`], the marker being
+/// read as an author; and [`QMARK_BEFORE_YEAR`], which lost its doubt where `1978?` keeps it. Rust-only.
+fn repair_citation_shapes(_ctx: &mut ParseContext, mut s: String) -> String {
+    if s.contains(" ap. ") {
+        s = APUD_ABBREVIATED.replace_all(&s, "$1 apud $2").into_owned();
+    }
+    if s.contains(';') {
+        s = SEMICOLON_BEFORE_MARKER.replace(&s, "$1 $2").into_owned();
+    }
+    if s.contains('?') {
+        s = QMARK_BEFORE_YEAR.replace(&s, "$1$2?").into_owned();
+    }
+    if let Some(caps) = EXPORTED_DATE.captures(&s) {
+        if caps[1].contains(&caps[2]) {
+            return caps[1].to_string();
+        }
+    }
+    s
+}
+
+/// The rank of the name put before its author in the authorship column: `Aegeria` + `gen. Fabricius,
+/// 1807`.
+static LEADING_RANK_LABEL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?-u:\s*)(gen|sp|spec|ssp|subsp|fam|ord|trib)\.(?-u:\s+)(\(?\p{Lu}\p{Ll}.*)$")
+        .unwrap()
+});
+
+/// See [`LEADING_RANK_LABEL`]: it was part of the author, `gen.Fabricius`. It tells the rank of a
+/// uninomial that has none yet, as it does on the name string. Rust-only.
+fn strip_leading_rank_label(ctx: &mut ParseContext, s: String) -> String {
+    let Some(caps) = LEADING_RANK_LABEL.captures(&s) else {
+        return s;
+    };
+    if ctx.name.rank == Rank::Unranked && ctx.name.uninomial.is_some() {
+        match &caps[1] {
+            "gen" => ctx.name.rank = Rank::Genus,
+            "fam" => ctx.name.rank = Rank::Family,
+            _ => {}
+        }
+    }
+    format!(" {}", &caps[2])
+}
+
+/// A quoted binomial before its authorship, `"Pseudomonas denitrificans" (Christensen, 1903) Bergey et
+/// al., 1923`, as bacteriologists cite a name not validly published. Without the authorship Preflight
+/// takes the quotes off. Group 2 the name, group 3 the authorship.
+static QUOTED_BINOMIAL: LazyLock<FancyRegex> = LazyLock::new(|| {
+    FancyRegex::new(
+        r#"^(['"])\s*(\p{Lu}\p{Ll}+(?:\s+\p{Ll}[\p{Ll}-]+){1,2})\s*\1(\s+[\p{Lu}(].*)$"#,
+    )
+    .unwrap()
+});
+
 /// Java QUOTED_MONOMIAL (StripAndStash.java:162-164):
 /// `^(['"])\s*([\p{Lu}][\p{L}-]+)\s*\1(\s+.+)?$`, `Pattern.UNICODE_CHARACTER_CLASS` -> keep
 /// default Unicode (fancy_regex's own default, so no scoping needed either way). Contains a
@@ -394,6 +534,11 @@ static QUOTED_MONOMIAL: LazyLock<FancyRegex> =
 /// part comes out clean, as ColDP and name matching need it, and only the doubtful flag tells
 /// of the quotes (#190).
 fn strip_quoted_monomial(ctx: &mut ParseContext, s: String) -> String {
+    if s.starts_with(['\'', '"']) {
+        if let Ok(Some(caps)) = QUOTED_BINOMIAL.captures(&s) {
+            return format!("{}{}", &caps[2], &caps[3]);
+        }
+    }
     if let Ok(Some(caps)) = QUOTED_MONOMIAL.captures(&s) {
         ctx.name.doubtful = true;
         let tail = caps.get(3).map(|m| m.as_str()).unwrap_or("");
@@ -588,6 +733,57 @@ static BRACKETED_SUBGENUS_DOUBT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(\p{Lu}\p{Ll}+)(?-u:\s*)\((?:(?-u:\s*)\?(?-u:\s*)(\p{Lu}\p{Ll}+)(?-u:\s*)\)|(?-u:\s*)(\p{Lu}\p{Ll}+)(?-u:\s*)\?(?-u:\s*)\)|(?-u:\s*)(\p{Lu}\p{Ll}+)(?-u:\s*)\)\?)(?-u:\s*)(\p{Ll}[\p{Ll}\-]+\??(?:(?-u:\s).*)?)$")
         .unwrap()
 });
+
+/// A question mark in brackets after a genus, before its author or at the end, or at the end of a
+/// species name: `Agrion (?) Selys, 1840`, `Agrion virgo (?)`. Group 1 the name, group 2 what follows.
+/// Between an epithet and an author it stands for the unknown author of the basionym, `Tragacantha
+/// leporina (?) Kuntze`.
+static BRACKETED_DOUBT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\p{Lu}\p{Ll}+(?:(?-u:\s+)\(\p{Lu}\p{Ll}+\))?(?:(?-u:\s+)\p{Ll}[\p{Ll}\-]+){0,2})(?-u:\s*)[(\[](?-u:\s*)\?(?-u:\s*)[)\]]((?-u:\s).*)?$").unwrap()
+});
+
+/// An open-nomenclature qualifier inside a subgenus's brackets: `Rubus (cf. Rubus) fruticosus`.
+static QUALIFIED_SUBGENUS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\p{Lu}\p{Ll}+(?-u:\s*)\()(?-u:\s*)(cf|aff|nr)\.?(?-u:\s+)(\p{Lu}\p{Ll}+\)(?:(?-u:\s).*)?)$").unwrap()
+});
+
+/// A question mark between a rank marker and its epithet: `subsp. ?plicatus`, `var. ? rivularis`,
+/// `var. (?) pubescens`. Group 1 what comes before, group 2 the epithet and what follows.
+static DOUBT_AFTER_MARKER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\p{Lu}\p{Ll}+(?-u:\s).*(?-u:\s)(?:subsp|ssp|var|subvar|f|subf|forma)\.?)(?-u:\s*)(?:\?|\(\?\))(?-u:\s*)(\p{Ll}[\p{Ll}\-]{2,}(?:(?-u:\s).*)?)$").unwrap()
+});
+
+/// See [`BRACKETED_DOUBT`], [`QUALIFIED_SUBGENUS`] and [`DOUBT_AFTER_MARKER`]. The bracket was left
+/// unparsed without doubting the name, `cf. Rubus` a basionym author, and `?plicatus` a phrase.
+fn qualify_bracketed_doubt(ctx: &mut ParseContext, s: String) -> String {
+    if let Some(caps) = QUALIFIED_SUBGENUS.captures(&s) {
+        ctx.name
+            .set_epithet_qualifier(NamePart::Infrageneric, &format!("{}.", &caps[2]));
+        ctx.qualified_genus = true;
+        return format!("{}{}", &caps[1], &caps[3]);
+    }
+    if !s.contains('?') {
+        return s;
+    }
+    if let Some(caps) = DOUBT_AFTER_MARKER.captures(&s) {
+        ctx.name.set_epithet_qualifier(NamePart::Infraspecific, "?");
+        ctx.name.doubtful = true;
+        ctx.name.add_warning(warnings::QUESTION_MARKS_REMOVED);
+        ctx.qualified_genus = true;
+        return format!("{} {}", &caps[1], &caps[2]);
+    }
+    if let Some(caps) = BRACKETED_DOUBT.captures(&s) {
+        let rest = caps.get(2).map_or("", |m| m.as_str());
+        let next = first_word(rest.trim_start());
+        let genus = !caps[1].contains(char::is_whitespace);
+        if next.is_empty()
+            || genus && (!next.starts_with(char::is_lowercase) || token::is_particle(next))
+        {
+            return format!("{} ?{rest}", &caps[1]);
+        }
+    }
+    s
+}
 
 /// See [`BRACKETED_GENUS_DOUBT`] and [`BRACKETED_SUBGENUS_DOUBT`]. The bracket made a uninomial and
 /// the epithet its author, or unparsed with a separate authorship; the `?` is now the qualifier of
@@ -938,7 +1134,7 @@ fn strip_infra_rank_letters(_ctx: &mut ParseContext, s: String) -> String {
 /// name and a trailing epithet.
 static LETTER_SUBDIVISION_MARKER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"^(\p{Lu}[\p{Ll}-]+\s+[\p{Ll}][\p{Ll}-]+(?:\s+\p{Lu}[\p{Ll}]*\.?)*)\s+((?:[a-z]\.){1,3}[a-z]?)\s+([\p{Ll}][\p{Ll}-]{2,})\s*$",
+        r"^(\p{Lu}[\p{Ll}-]+\s+[\p{Ll}][\p{Ll}-]+(?:\s+\p{Lu}[\p{Ll}]*\.?)*)\s+((?:[a-z]\.){1,3}[a-z]?)\s+([\p{Ll}][\p{Ll}-]{2,})(\s+[\p{Lu}(].*)?\s*$",
     )
     .unwrap()
 });
@@ -1044,7 +1240,18 @@ fn normalise_letter_subdivision_marker(_ctx: &mut ParseContext, s: String) -> St
         if !real_marker {
             let g1 = caps.get(1).unwrap().as_str();
             let g3 = caps.get(3).unwrap().as_str();
-            return format!("{g1} {LETTER_SUBDIVISION} {g3}");
+            let author = caps.get(4).map_or("", |m| m.as_str());
+            // "v." is a variety, as Java's RankUtils has it; "v. der" opens an author, and "s.l.
+            // sensu" a note
+            if token::is_particle(g3) || MISSING_GENUS_NOTE_KEYWORD.is_match(g3) {
+                return s;
+            }
+            let marker = if marker == "v." {
+                "var."
+            } else {
+                LETTER_SUBDIVISION
+            };
+            return format!("{g1} {marker} {g3}{author}");
         }
     }
     s
@@ -1107,26 +1314,42 @@ static LOST_LETTER_WORD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\p{L}[\p{L}?\x{FFFD}]*[?\x{FFFD}][\p{L}?\x{FFFD}]*\p{L}").unwrap()
 });
 
+/// A double surname with a `?` for the last letter of its first part, and perhaps of the second:
+/// `Petrovi?-Obradovi?`.
+static LOST_LETTER_BEFORE_HYPHEN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\p{Lu}[\p{L}?]*\p{Ll}\?-\p{Lu}[\p{L}?]*").unwrap());
+
 /// The words of `s` that [`repair_question_mark_in_word`] glues, as (glued, verbatim). A broken
 /// encoding put the `?` or U+FFFD in place of a letter, so the verbatim spelling is the truer one
 /// for an author: `(S?rensen, 1873)` is no author Srensen (#104).
 pub(crate) fn lost_letter_words(s: &str) -> Vec<(String, String)> {
     let s = repair_lost_apostrophe(None, s.to_string());
-    LOST_LETTER_WORD
+    let mut words: Vec<(String, String)> = LOST_LETTER_BEFORE_HYPHEN
+        .find_iter(&s)
+        .map(|m| (m.as_str().replace('?', ""), m.as_str().to_string()))
+        .collect();
+    let s = LOST_LETTER_BEFORE_HYPHEN.replace_all(&s, "");
+    let glued = LOST_LETTER_WORD
         .find_iter(&s)
         .map(|m| m.as_str())
         .filter(|w| LETTER_QMARK_LETTER.is_match(w) || LETTER_FFFD_LETTER.is_match(w))
         .map(|w| {
             let glued = remove_qmarks_between_letters(remove_replacement_characters(w.to_string()));
             (glued, w.to_string())
-        })
-        .collect()
+        });
+    words.extend(glued);
+    words
 }
 
 /// Removes every "?" between two letters. Matches of [`QMARK_BETWEEN_LETTERS`] share their letters
 /// ("D?s?gl."), so one pass leaves every second one — Java's did, and a later step then took the
 /// rest of the word's punctuation with it ("Dsgl").
 fn remove_qmarks_between_letters(mut s: String) -> String {
+    if s.contains("?-") {
+        s = LOST_LETTER_BEFORE_HYPHEN
+            .replace_all(&s, |c: &regex::Captures| c[0].replace('?', ""))
+            .into_owned();
+    }
     while LETTER_QMARK_LETTER.is_match(&s) {
         s = QMARK_BETWEEN_LETTERS.replace_all(&s, "$1$2").into_owned();
     }
@@ -3615,6 +3838,24 @@ pub(crate) fn strip_markup(ctx: &mut ParseContext) {
     ctx.working = strip_extinct_dagger(ctx, working);
 }
 
+/// An undetermined taxon labelled twice, `Chironomus sp. indet.`, `Carabus auratus ssp. indet.`.
+/// Group 1 the name with the rank marker, group 2 what follows.
+static INDET_LABEL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\p{Lu}\p{Ll}+(?-u:\s).*?(?-u:\b)(?:sp|spp|spec|ssp|subsp|var|gen)\.?)(?-u:\s+)(?:indet|undet)(?:\.|(?-u:\b))((?-u:\s).*)?$").unwrap()
+});
+
+/// `Chironomus sp. indet.` says no more than `Chironomus sp.` and is read as that: it was rejected as
+/// a placeholder, and the genus was lost. Rust-only.
+pub(crate) fn shorten_indet_label(s: String) -> String {
+    if !s.contains("det") {
+        return s;
+    }
+    match INDET_LABEL.captures(&s) {
+        Some(caps) => format!("{}{}", &caps[1], caps.get(2).map_or("", |m| m.as_str())),
+        None => s,
+    }
+}
+
 /// Java `StripAndStash.stripHtml` (StripAndStash.java:940-961). Strips HTML tags (keeping
 /// their text content, so "<i>sensu</i> Fabricius, 1780" becomes "sensu Fabricius, 1780"
 /// and is picked up as a taxonomic note by the normal note handling downstream) and decodes
@@ -5340,15 +5581,34 @@ static NOT_VALIDLY_PUBLISHED: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
+/// A remark on the status of the name after its authors, without the `nom.` that would mark it:
+/// `Gand., opus utique oppr.` (a suppressed work, ICN Art. 34), `Kosterm., Later homonym of a fossil
+/// name.`, `Jones isonym`, `Smith [preocc.]`, `Ruiz & Pav., no type indicated.`. Rust-only: each was
+/// one more author, or part of the last.
+static STATUS_REMARK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?i)(?:^|(?-u:[\s,;]*\s))[\[(]?(",
+        r"op(?:us|era|\.)(?-u:\s+)utique(?-u:\s+)oppr(?:\.|essum|essa)?",
+        r"|(?:(?:later|earlier|junior|senior|primary|secondary)(?-u:\s+)){0,2}homonym(?:(?-u:\s+)of(?-u:\s+)[^()\[\]\d]{3,60})?\.?",
+        r"|isonym\.?|pra?eocc(?:upied|\.)?",
+        r"|(?:no|without)(?-u:\s+)type(?:(?-u:\s+)(?:indicated|designated|cited))?\.?",
+        r")[\])]?(?-u:\s*)$",
+    ))
+    .unwrap()
+});
+
 fn strip_not_validly_published(ctx: &mut ParseContext, s: String) -> String {
     strip_not_validly_published_note(&s, &mut ctx.name)
 }
 
-/// Moves a trailing [`NOT_VALIDLY_PUBLISHED`] status into the nomenclatural note, verbatim — once:
+/// Moves a trailing [`NOT_VALIDLY_PUBLISHED`] status or [`STATUS_REMARK`] into the nomenclatural note, verbatim — once:
 /// sources repeat it in the separate authorship. The status always follows an author or a name,
 /// so no padding is needed.
 pub(crate) fn strip_not_validly_published_note(s: &str, name: &mut ParsedName) -> String {
-    if let Some(caps) = NOT_VALIDLY_PUBLISHED.captures(s) {
+    if let Some(caps) = NOT_VALIDLY_PUBLISHED
+        .captures(s)
+        .or_else(|| STATUS_REMARK.captures(s))
+    {
         let note = caps.get(1).unwrap().as_str();
         if !name
             .nomenclatural_note
@@ -8610,7 +8870,9 @@ fn on_authorship(
 /// `or`, `/`), imprint years, hyphens and homoglyphs, angle-bracketed placeholders, HTML, `hort.`,
 /// the extinct dagger and a bracketed synonym (`[= Grislea L. 1753]`). In `run`'s order.
 pub(crate) fn strip_authorship_leading_steps(ctx: &mut ParseContext, s: String) -> String {
-    let steps: [fn(&mut ParseContext, String) -> String; 27] = [
+    let steps: [fn(&mut ParseContext, String) -> String; 29] = [
+        repair_citation_shapes,
+        strip_leading_rank_label,
         close_bracket_after_year,
         repair_colon_diacritics,
         flag_uncertain_authorship,

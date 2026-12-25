@@ -18,7 +18,6 @@ redundant	Aus bus (L.) Smith	Mill.			basionymAuthorship,combinationAuthorship,wa
 redundant	Mulleripicus funebris (Valenciennes, 1826)	Achille Valenciennes			combinationAuthorship	deliberate: a separate authorship holding less keeps the name string's year and brackets
 redundant	Amelanchier alnifolia (Nuttall) Nuttall ex M. Roemer var. alnifolia	(Nuttall) Nuttall ex M. Roemer			basionymAuthorship,combinationAuthorship	deliberate: a column repeating an autonym's species author is none of the autonym; written after the autonym in the name string, it is its own
 nosplit	"Accipiter bicolor (Vieillot, 1817)"				-	structural
-nosplit	"Pseudomonas denitrificans" (Christensen, 1903) Bergey et al., 1923, nom. rejic.				-	structural
 nosplit	? alba Smith				-	structural
 nosplit	Acidalia remutaria ab. n. undularia				-	structural
 nosplit	Ambrysus-Stål, 1862				-	structural
@@ -38,7 +37,6 @@ nosplit	Turkozelotes attavirus Chatzaki, 2019				-	structural: "Turkozelotes att
 nosplit	Balanus (sect. Ortho-balanus) Hoek, 1913				-	structural: alone a botanical section, the year after a comma makes it an unranked infrageneric name (#171)
 nosplit	Balanus (sect. Membrano-balanus) Hoek, 1913				-	structural: alone a botanical section, the year after a comma makes it an unranked infrageneric name (#171)
 nosplit	Balanus (sect. Patello-balanus) Hoek, 1913				-	structural: alone a botanical section, the year after a comma makes it an unranked infrageneric name (#171)
-separate	Aegeria gen. Fabricius, 1807		GENUS		combinationAuthorship	structural: a rank label "gen." opening the authorship column is no part of the name
 nosplit	Feronia (div. Percus) Dejean, 1828				-	structural: alone a botanical division, the year after a comma makes it an unranked infrageneric name (#171)
 nosplit	Acetobacter (subgen. Gluconoacetobacter Yamada and Kondo 1985)				-	structural: the authorship stands inside the brackets (Prokaryotic Code Rule 10c)
 nosplit	Mangelia sl. sp.		SPECIES		-	structural: the sensu note stands between the genus and the sp. of its indetermined species (#251)

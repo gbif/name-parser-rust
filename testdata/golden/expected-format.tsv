@@ -438,7 +438,7 @@ Hypnum versicolor Hornsch. ex Müll.Hal.	true	Hypnum versicolor Hornsch. ex Mül
 Ionidium arenosum Boj. ms.	true	Ionidium arenosum Boj.	Ionidium arenosum	Ionidium arenosum	Ionidium arenosum Boj., ms.	Boj.
 Ipomoea schliebenii Pilg. ms.	true	Ipomoea schliebenii Pilg.	Ipomoea schliebenii	Ipomoea schliebenii	Ipomoea schliebenii Pilg., ms.	Pilg.
 Jania articulata N'Yeurt & Payri	true	Jania articulata N'Yeurt & Payri	Jania articulata	Jania articulata	Jania articulata N'Yeurt & Payri	N'Yeurt & Payri
-Jungermannia pallescens Ehrh. var. ? rivularis Schrad.	true	Jungermannia pallescens Ehrh.	Jungermannia pallescens	Jungermannia pallescens	Jungermannia pallescens Ehrh.	Ehrh.
+Jungermannia pallescens Ehrh. var. ? rivularis Schrad.	true	Jungermannia pallescens var. rivularis Schrad.	Jungermannia pallescens var. rivularis	Jungermannia pallescens rivularis	Jungermannia pallescens Ehrh. var. rivularis Schrad.	Schrad.
 Justicia betonicoides var. angustior Mildbr. ms.	true	Justicia betonicoides var. angustior Mildbr.	Justicia betonicoides var. angustior	Justicia betonicoides angustior	Justicia betonicoides var. angustior Mildbr., ms.	Mildbr.
 Justicia brachybotrys Mildbr. ms.	true	Justicia brachybotrys Mildbr.	Justicia brachybotrys	Justicia brachybotrys	Justicia brachybotrys Mildbr., ms.	Mildbr.
 Kalanchoe penzigii Schweinf. ms.	true	Kalanchoe penzigii Schweinf.	Kalanchoe penzigii	Kalanchoe penzigii	Kalanchoe penzigii Schweinf., ms.	Schweinf.
@@ -776,9 +776,9 @@ Tristaniopsis razakiana (Kochummen) Paul G.Wilson & J.T.Waterh.	true	Tristaniops
 Tsuga caroliniana Engelm. cv. 'Arnold pyramid'	true	Tsuga caroliniana 'Arnold pyramid'	Tsuga caroliniana 'Arnold pyramid'	Tsuga caroliniana	Tsuga caroliniana Engelm. 'Arnold pyramid'	
 Turritella aff. adulterata Deshayes 1820-1851	true	Turritella aff. adulterata Deshayes, 1820	Turritella aff. adulterata	Turritella adulterata	Turritella aff. adulterata Deshayes, 1820	Deshayes, 1820
 Turritella bellovacina Deshayes 1856-1866	true	Turritella bellovacina Deshayes, 1856	Turritella bellovacina	Turritella bellovacina	Turritella bellovacina Deshayes, 1856	Deshayes, 1856
-Turritella imbricataria Deshayes ? 1831	true	Turritella imbricataria Deshayes, 1831	Turritella imbricataria	Turritella imbricataria	Turritella imbricataria Deshayes, 1831	Deshayes, 1831
+Turritella imbricataria Deshayes ? 1831	true	Turritella imbricataria Deshayes, 1831?	Turritella imbricataria	Turritella imbricataria	Turritella imbricataria Deshayes, 1831?	Deshayes, 1831?
 Turritella lamarcki Deshayes 1820-1851	true	Turritella lamarcki Deshayes, 1820	Turritella lamarcki	Turritella lamarcki	Turritella lamarcki Deshayes, 1820	Deshayes, 1820
-Turritella rigida Sowerby ? 1829	true	Turritella rigida Sowerby, 1829	Turritella rigida	Turritella rigida	Turritella rigida Sowerby, 1829	Sowerby, 1829
+Turritella rigida Sowerby ? 1829	true	Turritella rigida Sowerby, 1829?	Turritella rigida	Turritella rigida	Turritella rigida Sowerby, 1829?	Sowerby, 1829?
 Urena hispida Bojer ms.	true	Urena hispida Bojer	Urena hispida	Urena hispida	Urena hispida Bojer, ms.	Bojer
 Ursinia abyssinica Sch.Bip.	true	Ursinia abyssinica Sch.Bip.	Ursinia abyssinica	Ursinia abyssinica	Ursinia abyssinica Sch.Bip.	Sch.Bip.
 Uvariopsis longipes Diels ms.	true	Uvariopsis longipes Diels	Uvariopsis longipes	Uvariopsis longipes	Uvariopsis longipes Diels, ms.	Diels
@@ -5229,7 +5229,7 @@ Puma concolor ( Linnaeus, 1771 )	true	Puma concolor (Linnaeus, 1771)	Puma concol
 OdontellidaeGEN	true	Odontellidae GEN	Odontellidae GEN	Odontellidae	Odontellidae GEN	
 EusiridaeNZD	true	Eusiridae NZD	Eusiridae NZD	Eusiridae	Eusiridae NZD	
 Blattellinae_SB	true	Blattellinae_SB	Blattellinae_SB	Blattellinae_SB	Blattellinae_SB	
-GenusANIC_3	true	Genus ANIC_3	Genus ANIC_3	Genus	Genus ANIC_3	
+GenusANIC_3	false					
 Austrorhynchus pectatus null pectatus	true	Austrorhynchus pectatus pectatus	Austrorhynchus pectatus pectatus	Austrorhynchus pectatus pectatus	Austrorhynchus pectatus pectatus	
 Poa pratensis null proles (L.) Rouy, 1913	true	Poa pratensis prol.	Poa pratensis prol.	Poa pratensis	Poa pratensis prol.	(L.) Rouy, 1913
 Calathus (Lindrothius) KURNAKOV 1961	true	Calathus (Lindrothius) Kurnakov, 1961	Calathus (Lindrothius)	Lindrothius	Calathus (Lindrothius) Kurnakov, 1961	Kurnakov, 1961
@@ -5358,7 +5358,7 @@ Cryptomys "Kasama" Kawalika et al., 2001, nom. nud. (Kasama, Zambia) .	true	Cryp
 Pandanus odorifer (Forssk.) Kuntze, nom. dub.	true	Pandanus odorifer (Forssk.) Kuntze	Pandanus odorifer	Pandanus odorifer	Pandanus odorifer (Forssk.) Kuntze, nom. dub.	(Forssk.) Kuntze
 non Clarisia Abat, 1792, nom. rejic.	true	Non Clarisia Abat, 1792	Non	Non	Non Clarisia Abat, 1792, nom. rejic.	Clarisia Abat, 1792
 Yersinia pestis (Lehmann and Neumann, 1896) van Loghem, 1944 (Approved Lists, 1980) , nom. cons	true	Yersinia pestis (Lehmann & Neumann 1896) van Loghem 1944	Yersinia pestis	Yersinia pestis	Yersinia pestis (Lehmann & Neumann 1896) van Loghem 1944, nom. cons. Approved Lists 1980	(Lehmann & Neumann 1896) van Loghem 1944
-"Pseudomonas denitrificans" (Christensen, 1903) Bergey et al., 1923, nom. rejic.	true	Pseudomonas denitrificans Christensen, Bergey et al., 1903 [1923]			Pseudomonas denitrificans Christensen, Bergey et al., 1903 [1923], nom. rejic.	Pseudomonas denitrificans Christensen, Bergey et al., 1903 [1923]
+"Pseudomonas denitrificans" (Christensen, 1903) Bergey et al., 1923, nom. rejic.	true	Pseudomonas denitrificans (Christensen, 1903) Bergey et al., 1923	Pseudomonas denitrificans	Pseudomonas denitrificans	Pseudomonas denitrificans (Christensen, 1903) Bergey et al., 1923, nom. rejic.	(Christensen, 1903) Bergey et al., 1923
 Tipula rubiginosa Loew, 1863, nom. nov.	true	Tipula rubiginosa Loew, 1863	Tipula rubiginosa	Tipula rubiginosa	Tipula rubiginosa Loew, 1863, nom. nov.	Loew, 1863
 Amanita pruittii A.H.Sm. ex Tulloss & J.Lindgr., nom. prov.	true	Amanita pruittii A.H.Sm. ex Tulloss & J.Lindgr.	Amanita pruittii	Amanita pruittii	Amanita pruittii A.H.Sm. ex Tulloss & J.Lindgr., nom. prov.	A.H.Sm. ex Tulloss & J.Lindgr.
 Ramonda Rich., nom. cons.	true	Ramonda Rich.	Ramonda	Ramonda	Ramonda Rich., nom. cons.	Rich.

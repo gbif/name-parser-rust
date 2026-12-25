@@ -185,6 +185,18 @@ pub fn run(
     }
     split_glued_phrase_name(&mut ctx);
     stripandstash::strip_markup(&mut ctx);
+    ctx.working = stripandstash::shorten_indet_label(std::mem::take(&mut ctx.working));
+    // a genus in doubt, `Agrion (?) de Selys`, with the mark in the authorship column
+    if let Some(author) = ctx
+        .authorship_input
+        .as_deref()
+        .and_then(|a| java_trim(a).strip_prefix("(?)"))
+        .filter(|_| !ctx.working.contains(char::is_whitespace))
+        .map(str::to_string)
+    {
+        ctx.working.push_str(" (?)");
+        ctx.authorship_input = Some(author);
+    }
 
     // a taxon split off a placeholder that is no name itself leaves the placeholder as it was:
     // `Viruses incertae sedis`, `Mediterranean clade incertae sedis`
@@ -829,14 +841,23 @@ fn restore_lost_letters(ctx: &mut ParseContext) {
                 hit = true;
             }
         };
-        if let Some(phrase) = n.phrase.as_mut() {
-            put_back(phrase);
+        for text in [
+            n.phrase.as_mut(),
+            n.published_in.as_mut(),
+            n.taxonomic_note.as_mut(),
+            n.nomenclatural_note.as_mut(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            put_back(text);
         }
         let mut restore = |a: &mut Authorship| {
             for author in a
                 .authors
                 .iter_mut()
                 .chain(a.ex_authors.iter_mut())
+                .chain(a.in_authors.iter_mut())
                 .chain(a.sanctioning_author.iter_mut())
             {
                 put_back(author);
@@ -1104,6 +1125,11 @@ fn split_glued_phrase_name(ctx: &mut ParseContext) {
         return;
     };
     let prefix = caps.get(1).unwrap().as_str().to_string();
+    // the word itself is no taxon (#211), `GenusANIC_3` as little as `Genus ANIC_3`
+    if prefix == "Genus" {
+        ctx.working = format!("{prefix} {}", &caps[2]);
+        return;
+    }
     let suffix = caps.get(2).unwrap().as_str().to_string();
     ctx.name.phrase = Some(suffix);
     ctx.name.type_ = NameType::Informal;

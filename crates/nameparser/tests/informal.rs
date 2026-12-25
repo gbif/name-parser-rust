@@ -498,16 +498,15 @@ fn an_indeterminate_species_marker_keeps_its_marker_in_the_phrase() {
 }
 
 /// A page reference is the tail of a PUBLICATION citation, so it must follow a year. Without one,
-/// a `:<digits>` tail is an identifier — `irmng:1017387` was filed as page 1017387.
+/// a `:<digits>` tail is an identifier — `Bacteroides caccae CAG:21` was filed as page 21.
 #[test]
 fn a_colon_digits_tail_with_no_year_is_not_a_published_page() {
-    for input in ["irmng:1017387", "Bacteroides caccae CAG:21"] {
-        match nameparser::parse(input, None, None, None) {
-            ParseResult::Parsed(pn) => {
-                assert_eq!(pn.published_in_page, None, "page for {input:?}")
-            }
-            other => panic!("expected `{input}` to be Parsed, got {other:?}"),
+    let input = "Bacteroides caccae CAG:21";
+    match nameparser::parse(input, None, None, None) {
+        ParseResult::Parsed(pn) => {
+            assert_eq!(pn.published_in_page, None, "page for {input:?}")
         }
+        other => panic!("expected `{input}` to be Parsed, got {other:?}"),
     }
 }
 
@@ -2422,4 +2421,32 @@ fn undetermined_is_no_epithet() {
     assert_eq!(undet, indet);
     assert_eq!(undet.type_, NameType::Informal);
     assert_eq!(undet.specific_epithet, None);
+}
+
+/// `sp. indet.` says no more than `sp.`: the name was rejected as a placeholder, and the genus lost.
+#[test]
+fn an_undetermined_taxon_labelled_twice() {
+    for (twice, once) in [
+        ("Chironomus sp. indet.", "Chironomus sp."),
+        ("Chironomus sp. indet. 3", "Chironomus sp. 3"),
+        ("Carabus auratus ssp. indet.", "Carabus auratus ssp."),
+    ] {
+        assert_eq!(
+            nameparser::parse_name(twice, None, None, None).expect(twice),
+            nameparser::parse_name(once, None, None, None).expect(once),
+        );
+    }
+    assert_eq!(
+        nameparser::parse_name("Carabus (Carabus) indet.", None, None, None)
+            .expect("parses")
+            .type_,
+        NameType::Informal
+    );
+    // as "Bacillus sp. unidentified" (#185)
+    assert_placeholder("Bacillus sp. uncultured")
+        .taxon("Bacillus")
+        .taxon_rank(Rank::Unranked)
+        .rank(Rank::Unranked)
+        .phrase("sp. uncultured")
+        .nothing_else();
 }

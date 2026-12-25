@@ -437,6 +437,12 @@ fn a_stray_lower_case_word_ends_the_authorship() {
         .specific_authors(None, &["Britton", "Killip"])
         .specific_bas_authors(None, &["Willd."])
         .nothing_else();
+    // its author in a column of its own
+    assert_name_auth("Cuculus canorus Linnaeus, 1758 bakeri", "Hartert, 1912")
+        .infra_species("Cuculus", "canorus", Rank::InfraspecificName, "bakeri")
+        .specific_authors(Some("1758"), &["Linnaeus"])
+        .comb_authors(Some("1912"), &["Hartert"])
+        .nothing_else();
     // without its own author or the autonym's repeat a trailing word is no epithet
     assert_name("Abies alba Mill. pyrenaica")
         .species("Abies", "alba")
@@ -456,11 +462,17 @@ fn a_stray_lower_case_word_ends_the_authorship() {
         .comb_authors(None, &["Mill."])
         .partial("teste Smith")
         .nothing_else();
-    // prose and notes the parser does not know
+    // a suppressed work (ICN Art. 34) is a status of the name
     assert_name("Acinos clinopodiifacie Gilib., opus utique oppr.")
         .species("Acinos", "clinopodiifacie")
         .comb_authors(None, &["Gilib."])
-        .partial("opus utique oppr.")
+        .nom_note("opus utique oppr.")
+        .nothing_else();
+    // prose the parser does not know
+    assert_name("Menestoria tocoyenae DC., provisionally listed as a synonym.")
+        .species("Menestoria", "tocoyenae")
+        .comb_authors(None, &["DC."])
+        .partial("provisionally listed as a synonym.")
         .nothing_else();
     // the same in a separately supplied authorship
     assert_name_auth(

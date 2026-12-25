@@ -283,7 +283,7 @@ pub(crate) fn classify(ctx: &mut ParseContext, boundary: usize) {
             // typica Rosent"), seen with the authorship AuthorshipSplit kept out
             if lower_epithets.len() == 1 && marker_idx_in_epithets < 0 {
                 if let Some(epithet) =
-                    authorship_split::unmarked_infraspecific_after_author(&ctx.tokens, i)
+                    authorship_split::unmarked_infraspecific_after_author(ctx, &ctx.tokens, i)
                         .filter(|&e| e < ts.len())
                 {
                     if ctx.mid_author_from < 0 {
@@ -409,7 +409,7 @@ pub(crate) fn classify(ctx: &mut ParseContext, boundary: usize) {
                 }
                 if lower_epithets.len() == 1 && marker_idx_in_epithets < 0 {
                     if let Some(epithet) =
-                        authorship_split::unmarked_infraspecific_after_author(&ctx.tokens, i)
+                        authorship_split::unmarked_infraspecific_after_author(ctx, &ctx.tokens, i)
                             .filter(|&e| e < ts.len())
                     {
                         if ctx.mid_author_from < 0 {

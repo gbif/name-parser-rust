@@ -508,7 +508,7 @@ static PLACEHOLDER_KEYWORDS: LazyLock<Regex> = LazyLock::new(|| {
 /// sedis`) or `to <rank>` after it (`Bacillota, not assigned to class`); the comma is in neither
 /// group, and a plural rank word is no epithet (`Hacrobia classes incertae sedis`, #202).
 static ANCHORED_PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
-    let keyword = r"(?i:incertae(?-u:\s+)sedis|inc\.(?-u:\s*)sed\.?|unknown|unnamed|unassigned|not(?-u:\s+)assigned|unidentified|undetermined|indeterminate)";
+    let keyword = r"(?i:incertae(?-u:\s+)sedis|inc\.(?-u:\s*)sed\.?|unknown|unnamed|unassigned|not(?-u:\s+)assigned|unidentified|undetermined|indeterminate|undescribed|uncultured)";
     let rank_word = r"(?:sub|super|infra)?(?:species|genus|genera|family|families|familia|familiae|ordo|ordines|orders?|classis|classes|class|phylum|phyla|divisio|divisions?|kingdoms?|regnum|tribus|tribes?|sectio|sections?)|variety|form|hybrid|cultivar";
     Regex::new(&format!(
         r"^(\p{{Lu}}\p{{Ll}}+(?:(?-u:\s+)\(\p{{Lu}}\p{{Ll}}+\))?(?:(?-u:\s+)\p{{Ll}}[\p{{Ll}}\-]+){{0,2}}?),?(?-u:\s+)((?:(?:\p{{Ll}}{{1,8}}\.|{rank_word})(?-u:\s+)){{0,2}}(?:[(\[]{keyword}[)\]]|{keyword}\b.*))$"
@@ -775,6 +775,13 @@ static NUMBERED_GROUP_PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
 static INDET_MARKER_PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(?i:(?:sp|spp|spec|species)\.?(?:(?-u:\s+)(?:nov\.?|nova|n\.))?|(?:subsp|ssp|var)\.(?-u:\s+)(?:nov\.?|n\.)|(?:n|nov)\.(?-u:\s*)(?:sp|spec|species|subsp|ssp|var)\.?)(?:(?-u:\s+)[\d\p{Lu}][\p{L}\d.:_\-]*)?$").unwrap()
 });
+/// The identifier of a name in a database instead of the name: `gbif:12345`, `irmng:1017387`,
+/// `urn:lsid:marinespecies.org:taxname:12345`, `https://www.gbif.org/species/5231190`. It was a genus
+/// "Gbif", and its number was lost. IDENTIFIER, as `BOLD:AAA0001` is.
+static DATABASE_IDENTIFIER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:[A-Za-z][A-Za-z_.\-]*:(?-u:\d)+|(?i:urn):[^\s]+:[^\s]+|(?i:https?)://[^\s]+)$")
+        .unwrap()
+});
 /// A record that names nothing: "None", "None recorded", "not recorded" (any case). Rust-only:
 /// Java parsed them as the genus "None" or "Not".
 static NO_NAME_RECORDED: LazyLock<Regex> =
@@ -782,7 +789,7 @@ static NO_NAME_RECORDED: LazyLock<Regex> =
 // "Genus indet." / "Genus indet" patterns are INFORMAL, not PLACEHOLDER.
 /// Java: `Pattern.UNICODE_CHARACTER_CLASS`, no scoping.
 static INDET_SPECIES: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^[\p{Lu}][\p{L}\-]+(?:\s+[\p{Lu}][\p{L}]+)?\s+(?:indet|undet)\.?\s*$").unwrap()
+    Regex::new(r"^[\p{Lu}][\p{L}\-]+(?:\s+[\p{Lu}][\p{L}]+|\s+\([\p{Lu}][\p{L}]+\))?\s+(?:indet|undet)\.?\s*$").unwrap()
 });
 
 // Two or more Title-case words and nothing else: an informal group label once its quotes are gone.
@@ -978,6 +985,9 @@ pub fn run(original: &str, ctx: &mut ParseContext) -> Result<(), ParseError> {
         && !INDET_SPECIES.is_match(&s)
     {
         return Err(ParseError::new(NameType::Placeholder, None, original));
+    }
+    if DATABASE_IDENTIFIER.is_match(&s) {
+        return Err(ParseError::new(NameType::Identifier, None, original));
     }
     if GENUS_WORD_PLACEHOLDER.is_match(&s)
         || NUMBERED_GROUP_PLACEHOLDER.is_match(&s)

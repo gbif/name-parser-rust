@@ -632,7 +632,7 @@ pub fn find_boundary(tokens: &[Token], ctx: &ParseContext) -> usize {
             // ... or between the species epithet and an unmarked infraspecific one ("Loranthus
             // incanus Schumach. & Thonn. sessilis Sprague").
             if have_epithet && name_words == 2 {
-                if let Some(epithet) = unmarked_infraspecific_after_author(tokens, i) {
+                if let Some(epithet) = unmarked_infraspecific_after_author(ctx, tokens, i) {
                     i = epithet;
                     continue;
                 }
@@ -766,7 +766,7 @@ pub fn find_boundary(tokens: &[Token], ctx: &ParseContext) -> usize {
                     continue;
                 }
                 if name_words == 2 {
-                    if let Some(epithet) = unmarked_infraspecific_after_author(tokens, i) {
+                    if let Some(epithet) = unmarked_infraspecific_after_author(ctx, tokens, i) {
                         i = epithet;
                         continue;
                     }
@@ -1125,7 +1125,12 @@ const NOTE_WORDS: &[&str] = &[
 /// after it is a capitalised word or a basionym bracket. An autonym ends the name on the species
 /// epithet repeated and carries no author ("Aaronsohnia factorovskyi Warb. & Eig. factorovskyi",
 /// #207); the repeat is evidence enough for a species author ending on a plain surname too.
-pub(crate) fn unmarked_infraspecific_after_author(tokens: &[Token], from: usize) -> Option<usize> {
+/// Given apart ([`ParseContext::ends_on_infraspecific_epithet`]), its author need not follow.
+pub(crate) fn unmarked_infraspecific_after_author(
+    ctx: &ParseContext,
+    tokens: &[Token],
+    from: usize,
+) -> Option<usize> {
     let n = tokens.len();
     // not after a rank marker: there the epithet is still to come ("var. (?) pubescens Benth.")
     let mut before = from;
@@ -1212,8 +1217,9 @@ pub(crate) fn unmarked_infraspecific_after_author(tokens: &[Token], from: usize)
     }
     let t = tokens.get(j)?;
     let w = t.text.as_str();
+    let last = j + 1 == n && ctx.ends_on_infraspecific_epithet();
     let spaced = tokens[j - 1].end < t.start
-        && (autonym || tokens.get(j + 1).is_some_and(|nx| t.end < nx.start));
+        && (autonym || last || tokens.get(j + 1).is_some_and(|nx| t.end < nx.start));
     let epithet = t.kind == TokenKind::Word
         && spaced
         && w.chars().count() >= 3
@@ -1242,7 +1248,7 @@ pub(crate) fn unmarked_infraspecific_after_author(tokens: &[Token], from: usize)
             .is_some_and(|a| a.kind == TokenKind::Word && starts_upper(a)),
         _ => false,
     };
-    (epithet && (author_follows || autonym)).then_some(j)
+    (epithet && (author_follows || autonym || last)).then_some(j)
 }
 
 /// The marker word "ser" or "subser" at `i`, or one written out — real epithets too — is undotted and followed by an

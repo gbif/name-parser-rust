@@ -179,6 +179,7 @@ static HOMOGLYPHS: LazyLock<HashMap<char, char>> = LazyLock::new(|| {
                 && !map.contains_key(&cp)
                 && !QUOTE_IGNORE.contains(&cp)
                 && cp != DOTLESS_I
+                && cp != SCHWA
             {
                 let folded = match (cp.is_uppercase(), cp.is_lowercase()) {
                     (true, _) => upper_letter,
@@ -229,6 +230,10 @@ pub fn replace_homoglyphs_in_name(s: &str) -> String {
 }
 
 const DOTLESS_I: char = '\u{0131}';
+
+/// The Azerbaijani letter ə, in the table a look-alike of the turned ǝ: `Məmmədov` was written with
+/// the wrong letter.
+const SCHWA: char = '\u{0259}';
 
 /// The letter `c` looks like. The table has no ASCII keys, so most characters need no lookup.
 fn homoglyph(c: char) -> Option<char> {
@@ -591,15 +596,15 @@ mod tests {
     /// line 20, canonical `-`) are also [`IGNORED_CANONICALS`], leaving 124 rows that each
     /// contribute at least one homoglyph codepoint (independently verified against the
     /// source file — no row contributes zero) — plus the `'ſ'` pre-seed, for an exact total
-    /// of 1732 map entries (1751 before the 18 distinct letters of #65 were removed, 1733 before the
-    /// dotless ı was, as in Java). Asserted
+    /// of 1731 map entries (1751 before the 18 distinct letters of #65 were removed, 1733 before the
+    /// dotless ı was, as in Java, and 1732 before the schwa ə). Asserted
     /// exactly (not just "a lot"), as a direct regression guard against a bad resource copy or
     /// a loader loop that silently stops early/never reaches `'ɸ'`/double-counts/under-filters.
     #[test]
     fn distinct_letters_are_no_homoglyphs() {
         // #65: Czech, Hungarian, Romanian and pinyin letters are no look-alikes
         for c in [
-            'ě', 'Ě', 'ǎ', 'ǐ', 'ǒ', 'ǔ', 'ǧ', 'ǵ', 'ț', 'Ț', 'Ő', 'ȧ', 'Ȧ',
+            'ě', 'Ě', 'ǎ', 'ǐ', 'ǒ', 'ǔ', 'ǧ', 'ǵ', 'ț', 'Ț', 'Ő', 'ȧ', 'Ȧ', 'ə',
         ] {
             assert!(!HOMOGLYPHS.contains_key(&c), "{c} must not be replaced");
         }
@@ -608,10 +613,10 @@ mod tests {
     }
 
     #[test]
-    fn resource_loads_exactly_1732_entries() {
+    fn resource_loads_exactly_1731_entries() {
         assert_eq!(
             HOMOGLYPHS.len(),
-            1732,
+            1731,
             "loaded homoglyph count drifted — see this test's own doc comment"
         );
     }

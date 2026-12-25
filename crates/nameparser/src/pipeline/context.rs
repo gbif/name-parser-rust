@@ -4,6 +4,7 @@
 
 use crate::model::{NomCode, ParsedName, Rank};
 use crate::token::Token;
+use crate::unicode::java_trim;
 
 /// Mutable per-parse state shared across pipeline stages. Faithful port of Java
 /// `ParseContext`.
@@ -145,6 +146,18 @@ pub(crate) struct ParseContext {
 }
 
 impl ParseContext {
+    /// The name string ends on its last epithet and holds no authorship for it: the caller gives that
+    /// apart, or a rank below the species. So the lower-case word after the author of the species, "Cuculus
+    /// canorus Linnaeus, 1758 bakeri" + "Hartert, 1912", is the infraspecific epithet.
+    pub(crate) fn ends_on_infraspecific_epithet(&self) -> bool {
+        self.requested_rank.is_some_and(|r| r.is_infraspecific())
+            || self
+                .authorship_input
+                .as_deref()
+                .map(java_trim)
+                .is_some_and(|a| !a.is_empty() && !self.original.contains(a))
+    }
+
     /// Java `ParseContext(String scientificName, String authorship, Rank rank, NomCode
     /// code)`. Seeds `name.rank`/`name.code` from the args on top of
     /// `ParsedName::default()`'s `type = SCIENTIFIC`, `state = COMPLETE`: `rank` folds a

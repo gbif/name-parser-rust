@@ -544,7 +544,8 @@ fn unclosed_basionym(tokens: &[Token], open: usize) -> Option<(usize, usize)> {
     };
     (from..tokens.len()).find_map(|k| {
         let t = &tokens[k];
-        if is_year(t) && k > from && surname_at(k + 1) {
+        // or nothing at all, the end of the string lost: "(Malloch, 1920"
+        if is_year(t) && k > from && (k + 1 == tokens.len() || surname_at(k + 1)) {
             return Some((from, k + 1));
         }
         let filius = t.kind == TokenKind::Word

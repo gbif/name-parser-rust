@@ -525,3 +525,17 @@ fn a_genus_in_bacterium_in_lower_case() {
         assert_unparsable(label, type_);
     }
 }
+
+/// The identifier of a name in a database is no name: `gbif:12345` was the genus "Gbif", its number lost.
+#[test]
+fn database_identifiers() {
+    for input in [
+        "gbif:12345",
+        "irmng:1017387",
+        "WoRMS:12345",
+        "urn:lsid:marinespecies.org:taxname:12345",
+        "https://www.gbif.org/species/5231190",
+    ] {
+        assert_unparsable(input, NameType::Identifier);
+    }
+}

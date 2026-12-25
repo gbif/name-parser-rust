@@ -591,3 +591,29 @@ fn a_bracket_with_an_author_and_an_apostrophe_is_no_subgenus() {
         .comb_authors(None, &["Filatova"])
         .nothing_else();
 }
+
+#[test]
+fn the_rank_of_the_name_before_its_author() {
+    // was the author "gen.Fabricius"
+    assert_name_auth("Aegeria", "gen. Fabricius, 1807")
+        .monomial_rank("Aegeria", Rank::Genus)
+        .comb_authors(Some("1807"), &["Fabricius"])
+        .nothing_else();
+}
+
+#[test]
+fn a_semicolon_before_the_rank_marker() {
+    assert_name("Abies alba; var. alpina Mill.")
+        .infra_species("Abies", "alba", Rank::Variety, "alpina")
+        .comb_authors(None, &["Mill."])
+        .nothing_else();
+}
+
+#[test]
+fn a_schwa_is_a_letter() {
+    // Azerbaijani; it was replaced by the turned e of other alphabets
+    assert_name("Aus bus Məmmədov, 1960")
+        .species("Aus", "bus")
+        .comb_authors(Some("1960"), &["Məmmədov"])
+        .nothing_else();
+}

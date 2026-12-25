@@ -728,6 +728,7 @@ fn a_rank_or_code_hint_settles_a_bracketed_word_after_the_genus() {
     assert_name_rank(name, Rank::Subgenus)
         .infrageneric_at("Humiriastrum", Rank::Subgenus, "Urban")
         .comb_authors(Some("1961"), &["Cuatrecasas"])
+        .code(NomCode::Zoological)
         .nothing_else();
     // the botanical code: a genus with its basionym author, the year notwithstanding
     assert_name_code(name, NomCode::Botanical)
