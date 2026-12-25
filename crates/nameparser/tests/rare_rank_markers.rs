@@ -874,3 +874,43 @@ fn a_greek_letter_after_the_species_author() {
             .nothing_else();
     }
 }
+
+#[test]
+fn family_group_names_with_a_short_stem() {
+    // the family was taken for a genus and the tribe for its subdivision
+    for (name, uninomial, rank) in [
+        ("Apidae tribe Apini", "Apini", Rank::Tribe),
+        ("Suidae trib. Suini", "Suini", Rank::Tribe),
+        ("Poeae subtrib. Poinae", "Poinae", Rank::Subtribe),
+        ("Boidae subfam. Boinae", "Boinae", Rank::Subfamily),
+    ] {
+        assert_name(name)
+            .monomial_rank(uninomial, rank)
+            .nothing_else();
+    }
+}
+
+#[test]
+fn family_group_ranks_written_out() {
+    // in lower case the rank was the epithet of a missing genus, in capitals a genus
+    for (name, uninomial, rank) in [
+        ("tribe Poeae", "Poeae", Rank::Tribe),
+        ("tribus Poeae", "Poeae", Rank::Tribe),
+        ("Poaceae supertribe Poodae", "Poodae", Rank::Supertribe),
+        ("Poaceae subfamilia Pooideae", "Pooideae", Rank::Subfamily),
+        ("Poaceae subtribus Poinae", "Poinae", Rank::Subtribe),
+        ("family Palmae", "Palmae", Rank::Family),
+    ] {
+        assert_name(name)
+            .monomial_rank(uninomial, rank)
+            .nothing_else();
+    }
+    assert_name("Family Carabidae Latreille, 1802")
+        .monomial_rank("Carabidae", Rank::Family)
+        .comb_authors(Some("1802"), &["Latreille"])
+        .nothing_else();
+    assert_name("superfamily Apoidea Latreille")
+        .monomial_rank("Apoidea", Rank::Superfamily)
+        .comb_authors(None, &["Latreille"])
+        .nothing_else();
+}

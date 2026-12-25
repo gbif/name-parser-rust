@@ -439,6 +439,12 @@ fn first_word(s: &str) -> &str {
     }
 }
 
+/// A rank of the family group in lower case opening the name, `tribe Poeae`, `subfamily Harpalinae
+/// Bonelli, 1810`: no epithet with its genus missing. `tribus` only before the name of a tribe.
+static LEADING_FAMILY_GROUP_MARKER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:(?:(?:sub|super)?famil(?:y|ia)|(?:sub|super|infra)?tribe|(?:sub|super|infra)tribus)\s+\p{Lu}|tribus\s+\p{Lu}\p{Ll}+(?:eae|ini)(?-u:\b))").unwrap()
+});
+
 /// Java `StripAndStash.applyMissingGenusPlaceholder` (StripAndStash.java:668-701).
 /// Missing-genus placeholder forms — the user-facing genus is replaced by "?":
 ///   `"denheyeri Eghbalian, …, 2017"`         -> `"? denheyeri Eghbalian, …, 2017"` (+ warning)
@@ -479,6 +485,7 @@ fn apply_missing_genus_placeholder(ctx: &mut ParseContext, s: String) -> String 
         && !MISSING_GENUS_NOTE_KEYWORD.is_match(&s)
         && !token::is_particle(first_word(&s))
         && !matches!(LEADING_INFRAGEN_MARKER.is_match(&s), Ok(true))
+        && !LEADING_FAMILY_GROUP_MARKER.is_match(&s)
     {
         missing = Some(format!("? {s}"));
         emit_warning = true;
@@ -2995,7 +3002,11 @@ fn lower_capitalised_epithet(ctx: &mut ParseContext, s: String) -> String {
     let word = &caps[3];
     let tail = caps.get(4).map(|m| m.as_str());
     let qualified = caps.get(2).is_some();
-    if caps[1].trim_end() == "Candidatus" || token::is_particle(&word.to_lowercase()) {
+    // nor does a rank written out open a species: "Family Palmae", "Tribe Poeae"
+    if caps[1].trim_end() == "Candidatus"
+        || token::is_particle(&word.to_lowercase())
+        || supra_rank_marker(&caps[1].trim_end().to_lowercase()).is_some()
+    {
         return s;
     }
     let letters = |s: &str| {
@@ -6641,7 +6652,9 @@ fn strip_published_page(ctx: &mut ParseContext, s: String) -> String {
         // `irmng:1017387` into page 1017387. Requiring the year keeps every genuine citation --
         // including the tight `1933:54`, which no spacing rule could separate from `CAG:21` -- and
         // leaves the identifiers intact for the phrase/tag machinery downstream.
-        if !ends_with_year_citation(&s[..whole.start()]) {
+        if !ends_with_year_citation(&s[..whole.start()])
+            || ISSUE_AFTER_YEAR.is_match(&s[..whole.start()])
+        {
             return s;
         }
         ctx.name.published_in_page = Some(caps[1].to_string());
@@ -6665,6 +6678,12 @@ fn strip_published_page(ctx: &mut ParseContext, s: String) -> String {
 /// never trustworthy.
 static TRAILING_YEAR_CITATION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?-u:\d{4})(?-u:[a-z])?[)\]]?(?-u:\s*)$").unwrap());
+
+/// A journal with an issue of four digits after the year of the name: `Smith, 2010, Zootaxa 1723`.
+/// Not the year of the issue, which follows an author and a comma.
+static ISSUE_AFTER_YEAR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\p{L}\.?,?\s+(?-u:(?:1[5-9]|20)\d\d[a-z]?)[.,;:]?\s+\p{Lu}[^\d,()]*[^\d,()\s]\s+(?-u:\d{4})\s*$").unwrap()
+});
 
 fn ends_with_year_citation(prefix: &str) -> bool {
     TRAILING_YEAR_CITATION.is_match(prefix)
@@ -6869,7 +6888,7 @@ static IN_AUTHOR_IN_PARENS: LazyLock<Regex> = LazyLock::new(|| {
 /// `strip_in_author_in_parens` (this step) and `strip_in_author_citation` (step 48, below),
 /// same as Java's own single static field.
 static IN_AUTHOR_YEAR: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?-u:,?\s*(\d{3,4})\s*\.?\s*)$").unwrap());
+    LazyLock::new(|| Regex::new(r"(?-u:,?\s*(\d{3,4}[a-z]?)\s*\.?\s*)$").unwrap());
 
 /// Java `StripAndStash.stripInAuthorInParens` (StripAndStash.java:1402-1428). An "in
 /// <publication>" citation INSIDE a parenthesised basionym ("Hypsicera femoralis (Geoffroy in
@@ -6943,7 +6962,7 @@ static IN_AUTHOR: LazyLock<Regex> = LazyLock::new(|| {
 /// `\p{...}`, no unescaped wildcard (the parens are literal, escaped) -> whole pattern
 /// ASCII-scoped.
 static IN_AUTHOR_PAREN_YEAR: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?-u:\((\d{4})\))").unwrap());
+    LazyLock::new(|| Regex::new(r"(?-u:\((\d{4}[a-z]?)\))").unwrap());
 
 /// Java `StripAndStash.stripInAuthorCitation` (StripAndStash.java:1430-1462). A trailing " in
 /// <Author>" / " apud <Author>" tail ("Cantharus lineolatus Valenciennes in Cuvier &
@@ -7023,8 +7042,10 @@ fn ex_after_in(reference: &str) -> Option<(&str, &str)> {
 /// default Unicode `\s`, no ASCII scoping needed. LOOKBEHIND `(?<=\s)` (the author span must be
 /// preceded by whitespace, checked but not consumed) -> needs `fancy_regex` (the `regex` crate
 /// has no lookaround at all). Ported verbatim; IPNI's other form is [`strip_page_year_citation`]'s.
-static IPNI_CITATION: LazyLock<FancyRegex> =
-    LazyLock::new(|| FancyRegex::new(r"(?<=\s)[\p{Lu}][\p{L}.]+,\s+(.+\(\d{4}\))\.?\s*$").unwrap());
+static IPNI_CITATION: LazyLock<FancyRegex> = LazyLock::new(|| {
+    FancyRegex::new(r"(?:(?<=\s)[\p{Lu}][\p{L}.'\-]+,|(?<=\p{L}\.\s)f\.,?)\s+(.+\(\d{4}\))\.?\s*$")
+        .unwrap()
+});
 
 /// Java IPNI_EMBEDDED_NOM_NOTE (StripAndStash.java:247-251), `Pattern.CASE_INSENSITIVE` (no
 /// `UNICODE_CHARACTER_CLASS`, so Java's own `\s`/`\b`/`\d` here are ASCII-only). Trailing
@@ -7075,8 +7096,23 @@ static YEARS_ONLY: LazyLock<Regex> = LazyLock::new(|| {
 /// group 0 start at the author's own first letter, so truncating there would drop the author
 /// too) then a dangling comma left over from "Author., " is explicitly stripped.
 fn strip_ipni_citation(ctx: &mut ParseContext, s: String) -> String {
+    // The comma before the title is dispensable only where the title is one beyond doubt: "Hook. f.
+    // Fl. Brit. Ind. (1890)"
+    let has_title = |caps: &fancy_regex::Captures<str>| {
+        let title = caps.get(1).unwrap();
+        s[..title.start()].trim_end().ends_with(',') || {
+            let mut words = title
+                .as_str()
+                .split(|c: char| c == '.' || c.is_whitespace())
+                .filter(|w| !w.is_empty())
+                .map(str::to_lowercase);
+            let first = words.next().unwrap_or_default();
+            let second = words.next().unwrap_or_default();
+            in_citation::opens_title(&first, &second)
+        }
+    };
     let caps = match IPNI_CITATION.captures(&s) {
-        Ok(Some(c)) => c,
+        Ok(Some(c)) if has_title(&c) => c,
         _ => {
             let s = strip_page_year_citation(ctx, s);
             if ctx.name.published_in.is_some() {
@@ -7090,7 +7126,21 @@ fn strip_ipni_citation(ctx: &mut ParseContext, s: String) -> String {
             };
         }
     };
-    let group1 = caps.get(1).unwrap();
+    let mut group1 = caps.get(1).unwrap().range();
+    // The comma of "Smith, Jones & Black, Zootaxa 1234: 45 (2010)" parts two authors; the title
+    // starts after the last one.
+    if let Some(team) = TEAM_CONNECTOR.find_iter(&s[group1.clone()]).last() {
+        let after_team = group1.start + team.end();
+        if let Some(comma) = s[after_team..group1.end].find(", ") {
+            let title = after_team + comma + 2;
+            if in_citation::continues_authors(&s[group1.start..title])
+                && s[title..].starts_with(char::is_uppercase)
+            {
+                group1.start = title;
+            }
+        }
+    }
+    let cited = &s[group1.clone()];
     // A citation has a title: "Broun, 1909 (1910)" is a year with its imprint year in brackets
     // (ICZN Rec. 22A.2.3), whose "reference" `1909 (1910)` lost the actual year to the bracketed
     // one. Rust-only.
@@ -7098,13 +7148,11 @@ fn strip_ipni_citation(ctx: &mut ParseContext, s: String) -> String {
     // ("Phytotaxa (2010)").
     let team = [" & ", " et ", " and "]
         .iter()
-        .any(|and| group1.as_str().contains(and));
-    if YEARS_ONLY.is_match(group1.as_str())
-        || (team && in_citation::continues_authors(group1.as_str()))
-    {
+        .any(|and| cited.contains(and));
+    if YEARS_ONLY.is_match(cited) || (team && in_citation::continues_authors(cited)) {
         return s;
     }
-    let mut reference = java_trim(group1.as_str()).to_string();
+    let mut reference = java_trim(cited).to_string();
     if let Ok(Some(nm)) = IPNI_EMBEDDED_NOM_NOTE.captures(&reference) {
         let note_match = nm.get(1).unwrap();
         ctx.name
@@ -7120,7 +7168,7 @@ fn strip_ipni_citation(ctx: &mut ParseContext, s: String) -> String {
     if let Some(ym) = IPNI_YEAR.captures(&reference) {
         ctx.set_pending_publication_year(&ym[1]);
     }
-    let mut result = java_trim(&s[..group1.start()]).to_string();
+    let mut result = java_trim(&s[..group1.start]).to_string();
     if result.ends_with(',') {
         result.pop();
         result = java_trim(&result).to_string();
@@ -7195,7 +7243,7 @@ fn strip_page_year_citation(ctx: &mut ParseContext, s: String) -> String {
 /// Journal of Zoology 8(5): 563", "Kuntze 1891, Rev. Gen. 2: 946" (#147). Group 1 is the name and
 /// authorship up to the year, group 2 the reference.
 static REFERENCE_AFTER_YEAR: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(.*\d{4}\)?)(?-u:\s*),?(?-u:\s+)(\p{Lu}[^:\d()]*[\p{L}.](?-u:\s+)\d+(?-u:\s*)(?:\(\d+(?:[-\x{2013}]\d+)?\))?(?-u:\s*):(?-u:\s*)\d+(?:(?-u:\s*)[-\x{2013}](?-u:\s*)\d+)?)\.?(?-u:\s*)$")
+    Regex::new(r"^(.*\d{4}\)?)(?-u:\s*)[,.]?(?-u:\s+)(\p{Lu}[^:\d()]*[\p{L}.](?-u:\s+)\d+(?-u:\s*)(?:\(\d+(?:[-\x{2013}]\d+)?\))?(?-u:\s*):(?-u:\s*)\d+(?:(?-u:\s*)[-\x{2013}](?-u:\s*)\d+)?)\.?(?-u:\s*)$")
         .unwrap()
 });
 
@@ -7206,6 +7254,8 @@ fn strip_reference_after_year(ctx: &mut ParseContext, s: String) -> String {
         return s;
     };
     ctx.name.set_published_in(java_trim(&caps[2]));
+    // the year stands before the reference, and its first number is the volume: "Zootaxa 1723: 45"
+    ctx.name.published_in_year = None;
     java_trim(&caps[1]).to_string()
 }
 
@@ -7945,9 +7995,12 @@ fn supra_rank_marker(word: &str) -> Option<Rank> {
     match word {
         "subfam" | "subfamily" => Some(Rank::Subfamily),
         "trib" | "tribe" | "tribus" => Some(Rank::Tribe),
-        "subtrib" | "subtribe" => Some(Rank::Subtribe),
-        "supertrib" => Some(Rank::Supertribe),
-        "infratrib" => Some(Rank::Infratribe),
+        "subtrib" | "subtribe" | "subtribus" => Some(Rank::Subtribe),
+        "supertrib" | "supertribe" | "supertribus" => Some(Rank::Supertribe),
+        "infratrib" | "infratribe" | "infratribus" => Some(Rank::Infratribe),
+        "subfamilia" => Some(Rank::Subfamily),
+        "fam" | "family" | "familia" => Some(Rank::Family),
+        "superfam" | "superfamily" | "superfamilia" => Some(Rank::Superfamily),
         _ => None,
     }
 }
@@ -7963,7 +8016,7 @@ fn supra_rank_marker(word: &str) -> Option<Rank> {
 /// exposure to weigh, unlike some of the batch 2d fancy_regex patterns.
 static SUPRA_RANK_PREFIX: LazyLock<FancyRegex> = LazyLock::new(|| {
     FancyRegex::new(
-        r"(?i)^(?:([\p{Lu}][\p{L}]{2,})\s+)?((?:notho)?(?:subfam(?:ily)?|subtrib(?:e)?|supertrib|infratrib|trib(?:e|us)?))\.?\s+(?=([\p{Lu}][\p{L}]*))",
+        r"(?i)^(?:([\p{Lu}][\p{L}]{2,})\s+)?((?:notho)?(?:(?:sub|super)?fam(?:ily|ilia)?|(?:sub|super|infra)?trib(?:e|us)?))\.?\s+(?=([\p{Lu}][\p{L}]*))",
     )
     .unwrap()
 });
@@ -7981,10 +8034,13 @@ static SUPRA_RANK_PREFIX: LazyLock<FancyRegex> = LazyLock::new(|| {
 /// `rank=SUBTRIBE`, `uninomial=Scolochloinae` (the family prefix, when present, is
 /// discarded entirely, not preserved anywhere in the parsed output).
 /// A family-group name by its ending: a family, subfamily, tribe or subtribe of either code.
+/// Two letters are a stem: Apidae, Suidae, Boinae, Apini, Poeae.
 fn is_family_group(word: &str) -> bool {
-    ["aceae", "idae", "oideae", "eae", "inae", "ini"]
-        .iter()
-        .any(|e| word.len() > e.len() + 2 && word.ends_with(e))
+    [
+        "aceae", "oidea", "idae", "odae", "oideae", "eae", "inae", "ini",
+    ]
+    .iter()
+    .any(|e| word.len() >= e.len() + 2 && word.ends_with(e))
 }
 
 fn strip_supra_rank_prefix(ctx: &mut ParseContext, s: String) -> String {
@@ -7994,6 +8050,29 @@ fn strip_supra_rank_prefix(ctx: &mut ParseContext, s: String) -> String {
         // "tribus" is new here, and taken only before a capital ("Tribus chareae" is no tribe
         // the parser can tell)
         if marker == "tribus" && !epithet.starts_with(char::is_uppercase) {
+            return s;
+        }
+        // the markers Java did not know, only before a name: "Ausidae fam. nov.", "Aus family Smith"
+        let new_marker = matches!(
+            marker.as_str(),
+            "fam"
+                | "family"
+                | "familia"
+                | "superfam"
+                | "superfamily"
+                | "superfamilia"
+                | "subfamilia"
+                | "subtribus"
+                | "supertribe"
+                | "supertribus"
+                | "infratribe"
+                | "infratribus"
+        );
+        if new_marker
+            && (!epithet.starts_with(char::is_uppercase)
+                || epithet.len() < 3
+                || caps.get(1).is_some() && !is_family_group(epithet))
+        {
             return s;
         }
         // Within a genus a tribe is no tribe: Fries's tribus of Agaricus are unranked

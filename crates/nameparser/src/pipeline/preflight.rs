@@ -68,13 +68,14 @@ static VIRUS: LazyLock<Regex> = LazyLock::new(|| {
 static GENETIC_ELEMENT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(?:vectors?|replicons?|(?:mega|mini)?plasmids?)\b").unwrap()
 });
+/// An author and a year, perhaps bracketed: `Chamberlin, 1941`, `(Chamberlin, 1941)`, `Marshall,
+/// 2008`.
+static DATED_AUTHOR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\p{Lu}\p{Ll}+(?:\s+(?:et|&)\s+al\.?)?,?\s+\(?(?:1[6-9]|20)\d\d\b").unwrap()
+});
 /// A plasmid outside brackets: `Plasmid pACYC184`, `Agrobacterium vitis plasmid pTiAB4`. In
 /// brackets it is a note on its host, `Agrobacterium rhizogenes (RI plasmid PRI1724)`, which
 /// parses. Not `Piroplasmida`.
-/// An author and a year, perhaps bracketed: `Chamberlin, 1941`, `(Chamberlin, 1941)`, `Marshall,
-/// 2008`.
-static DATED_AUTHOR: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\p{Lu}\p{Ll}+,?\s+\(?(?:1[6-9]|20)\d\d\b").unwrap());
 static PLASMID: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^[^(\[]*\b(?:mega|mini)?plasmids?\b").unwrap());
 
@@ -1209,6 +1210,34 @@ fn rescue_label(ctx: &mut ParseContext, taxon: &str, label: &str) {
     ctx.preflight_complete = true;
 }
 
+/// The undotted initials G. V. of an author, before the surname (group 2) or after it (group 1).
+static GV_INITIALS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(\p{Lu}\p{Ll}+,\s*)GV\b|\bGV\s+(\p{Lu}\p{Ll}+)").unwrap());
+
+/// A bi- or trinomial ending in a word of [`SOFT_WORD`] with an author behind it, no code or number.
+static SOFT_EPITHET_WITH_AUTHOR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^\p{Lu}\p{Ll}+\s+(?:\(\p{Lu}\p{Ll}+\)\s+)?(?:\p{Ll}[\p{Ll}\-]+\s+)?(?:vector|prion|particle)\s+(\(?(?:\p{Lu}\.\s?)*\p{Lu}\p{Ll}[\p{L}.,&'\-\s()]*)$",
+    )
+    .unwrap()
+});
+
+/// The first word of a construct, no genus: `Cloning vector`, `Expression vector Pichia`.
+static CONSTRUCT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(?:ing|ion|tle|[ai]ry|ial|virus|viral|gene|dna|cre|yeast|plasmid|plant|phage|cosmid|broad|low|high)$").unwrap()
+});
+
+/// See [`SOFT_EPITHET_WITH_AUTHOR`]. The disease in `Bse prion (Bovine spongiform encephalopathy)`
+/// is no author.
+fn has_authored_soft_epithet(s: &str) -> bool {
+    SOFT_EPITHET_WITH_AUTHOR.captures(s).is_some_and(|caps| {
+        !CONSTRUCT.is_match(first_word(s))
+            && !caps[1]
+                .split_whitespace()
+                .any(|w| w.starts_with(char::is_lowercase) && w.len() > 4)
+    })
+}
+
 /// Port of Java `private static void applyVirusGate(String s, ParseContext ctx, String
 /// original)`. Bucket A: a clean uni/binomial whose genus/monomial carries a viral rank
 /// suffix parses, recording `ctx.viral_shape`. Bucket B: everything else that trips the
@@ -1226,7 +1255,12 @@ fn apply_virus_gate(s: &str, ctx: &mut ParseContext, original: &str) -> Result<(
         }
         return Ok(()); // parse; a non-virus caller code is kept and wins over inference
     }
-    if PLASMID.is_match(s) && !HARD_VIRUS.is_match(s) {
+    // the initials of an author, "GV Smith" or "Pavlov, GV", are no granulosis virus, as in "Cydia
+    // pomonella GV"
+    let without_initials = GV_INITIALS.replace_all(s, "$1$2");
+    let s = without_initials.as_ref();
+    let hard = HARD_VIRUS.is_match(s);
+    if PLASMID.is_match(s) && !hard {
         return Err(ParseError::new(NameType::Other, None, original));
     }
     if !VIRUS.is_match(s) {
@@ -1251,7 +1285,11 @@ fn apply_virus_gate(s: &str, ctx: &mut ParseContext, original: &str) -> Result<(
     // animal genus (e.g. "Prion vittatus", "Prion Lacépède, 1799"), not a virus. Covers both
     // the clean binomial and the authored-monomial forms, which the last-word SOFT_WORD
     // rescue below misses.
-    if SOFT_GENUS.is_match(s) && !HARD_VIRUS.is_match(s) {
+    if SOFT_GENUS.is_match(s) && !hard {
+        return Ok(());
+    }
+    // and so is one as the epithet of a species with its author: "Ceylonesmus vector Chamberlin"
+    if !hard && has_authored_soft_epithet(s) {
         return Ok(());
     }
     // A soft word with an author and a year, in the name or given apart, is an epithet the inline
@@ -1263,7 +1301,7 @@ fn apply_virus_gate(s: &str, ctx: &mut ParseContext, original: &str) -> Result<(
             .authorship_input
             .as_deref()
             .is_some_and(|a| DATED_AUTHOR.is_match(a));
-    if !HARD_VIRUS.is_match(s) && dated {
+    if !hard && dated {
         return Ok(());
     }
     if clean && req.is_some() {
@@ -1282,7 +1320,7 @@ fn apply_virus_gate(s: &str, ctx: &mut ParseContext, original: &str) -> Result<(
             }
         }
     }
-    let virus = HARD_VIRUS.is_match(s) || !GENETIC_ELEMENT.is_match(s);
+    let virus = hard || !GENETIC_ELEMENT.is_match(s);
     Err(ParseError::new(
         NameType::Other,
         virus.then_some(NomCode::Virus),
