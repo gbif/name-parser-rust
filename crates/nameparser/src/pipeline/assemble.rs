@@ -38,7 +38,7 @@
 
 use std::sync::LazyLock;
 
-use regex::Regex;
+use crate::rx::Regex;
 
 use crate::model::name::split_gtdb_suffix;
 use crate::model::{rank_utils, warnings, Authorship, NameType, NomCode, ParsedName, Rank, State};

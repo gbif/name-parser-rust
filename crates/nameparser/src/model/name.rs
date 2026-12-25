@@ -18,7 +18,7 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-use regex::Regex;
+use crate::rx::Regex;
 use serde::Serialize;
 
 use crate::model::enums::{NamePart, NameType, NomCode, Rank, State};

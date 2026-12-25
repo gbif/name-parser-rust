@@ -199,7 +199,7 @@ static HOMOGLYPHS: LazyLock<HashMap<char, char>> = LazyLock::new(|| {
 /// `s`, i.e. whether it has a look-alike of a Latin letter outside a word written in another
 /// script.
 pub fn contains_homoglyphs(s: &str) -> bool {
-    s.chars().any(|c| HOMOGLYPHS.contains_key(&c)) && replace_homoglyphs(s) != s
+    s.chars().any(|c| homoglyph(c).is_some()) && replace_homoglyphs(s) != s
 }
 
 /// Java `UnicodeUtils.replaceHomoglyphs(CharSequence, false)`: replaces every look-alike of a Latin
@@ -230,10 +230,18 @@ pub fn replace_homoglyphs_in_name(s: &str) -> String {
 
 const DOTLESS_I: char = '\u{0131}';
 
+/// The letter `c` looks like. The table has no ASCII keys, so most characters need no lookup.
+fn homoglyph(c: char) -> Option<char> {
+    if c.is_ascii() {
+        return None;
+    }
+    HOMOGLYPHS.get(&c).copied()
+}
+
 fn replace(s: &str, in_name: bool) -> String {
     if !s
         .chars()
-        .any(|c| HOMOGLYPHS.contains_key(&c) || (in_name && c == DOTLESS_I))
+        .any(|c| homoglyph(c).is_some() || (in_name && c == DOTLESS_I))
     {
         return s.to_string();
     }
@@ -254,7 +262,7 @@ fn replace(s: &str, in_name: bool) -> String {
         out.push(match c {
             _ if kept.peek().is_some_and(|&&(a, _)| a <= i) => c,
             DOTLESS_I if in_name && !surname => 'i',
-            _ => *HOMOGLYPHS.get(&c).unwrap_or(&c),
+            _ => homoglyph(c).unwrap_or(c),
         });
     }
     out
@@ -272,7 +280,7 @@ fn foreign_words(s: &str) -> Vec<(usize, usize)> {
     let foreign = non_latin.iter().any(|&(a, b)| {
         let w = &s[a..b];
         w.chars()
-            .any(|c| c.is_alphabetic() && !HOMOGLYPHS.contains_key(&c))
+            .any(|c| c.is_alphabetic() && homoglyph(c).is_none())
             || (w.chars().filter(|c| c.is_alphabetic()).count() >= 3
                 && w.chars().any(char::is_lowercase))
     });

@@ -35,8 +35,8 @@
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
-use fancy_regex::Regex as FancyRegex;
-use regex::Regex;
+use crate::rx::FancyRegex;
+use crate::rx::Regex;
 
 use crate::model::{warnings, NamePart, NameType, NomCode, ParsedName, Rank};
 use crate::pipeline::in_citation;
@@ -1490,6 +1490,10 @@ static SPECIES_GROUP_WORD: LazyLock<Regex> = LazyLock::new(|| {
 /// number that is a plausible year stays the year of an authorship (`Azotobacter 1901`), and a
 /// numeral epithet stays an epithet (`Leptura 4pustulata`, `Cerambyx 4-Maculatus`).
 fn stash_numbered_uninomial(ctx: &mut ParseContext, s: String) -> String {
+    // every label below has a digit, which few names do, while nearly all have the shape
+    if !s.contains(char::is_numeric) {
+        return s;
+    }
     let Some(caps) = NUMBERED_UNINOMIAL.captures(&s) else {
         return s;
     };
@@ -1722,7 +1726,7 @@ static GLUED_YEAR_AUTHORSHIP: LazyLock<Regex> = LazyLock::new(|| {
 /// See [`GLUED_YEAR`].
 fn split_glued_year(_ctx: &mut ParseContext, s: String) -> String {
     GLUED_YEAR
-        .replace_all(&s, |caps: &regex::Captures| {
+        .replace_all(&s, |caps: &crate::rx::Captures| {
             // an isolate's name after an organism label: `Cyanobacteria bacterium Shimoda2014`
             if matches!(
                 caps[1].trim_start_matches('(').trim(),
@@ -1753,7 +1757,7 @@ static PIPE_BETWEEN_AUTHORS: LazyLock<Regex> =
 /// See [`PIPE_BETWEEN_AUTHORS`].
 fn pipe_to_ampersand(_ctx: &mut ParseContext, s: String) -> String {
     PIPE_BETWEEN_AUTHORS
-        .replace_all(&s, |caps: &regex::Captures| {
+        .replace_all(&s, |caps: &crate::rx::Captures| {
             if caps.get(0).unwrap().start() == 0 {
                 caps[0].to_string()
             } else {
@@ -2506,7 +2510,7 @@ fn correct_misspelt_rank_marker(s: String) -> String {
     if !s.contains('.') {
         return s;
     }
-    match DOTTED_WORD_BETWEEN_EPITHETS.replace_all(&s, |c: &regex::Captures| {
+    match DOTTED_WORD_BETWEEN_EPITHETS.replace_all(&s, |c: &crate::rx::Captures| {
         // an epithet after it, not a connector or note: "Hieracium recensitum ford. ex Boreau"
         let epithet = &c[4];
         let marker = super::rank_markers::match_misspelt_infraspecific(&c[3]).filter(|_| {
@@ -3244,7 +3248,7 @@ static LETTER_ENTITY: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Decodes the entities [`LETTER_ENTITY`] matches; an unknown or invalid one stays as it is.
 fn decode_letter_entities(s: &str) -> std::borrow::Cow<'_, str> {
-    LETTER_ENTITY.replace_all(s, |c: &regex::Captures| {
+    LETTER_ENTITY.replace_all(s, |c: &crate::rx::Captures| {
         let decoded = if let (Some(letter), Some(mark)) = (c.get(1), c.get(2)) {
             let base = letter.as_str().chars().next().unwrap_or(' ');
             match (base, mark.as_str()) {
@@ -4156,7 +4160,7 @@ static CORRIG: LazyLock<FancyRegex> = LazyLock::new(|| {
 });
 
 /// `s` without the [`SIC`] match, keeping the year digit or dot a trailing bare "sic." follows.
-fn remove_sic(s: &str, caps: &regex::Captures<'_>) -> String {
+fn remove_sic(s: &str, caps: &crate::rx::Captures<'_>) -> String {
     let whole = caps.get(0).unwrap();
     let kept = caps.get(1).map_or("", |m| m.as_str());
     format!("{}{kept}{}", &s[..whole.start()], &s[whole.end()..])

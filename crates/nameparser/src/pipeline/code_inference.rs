@@ -15,7 +15,7 @@
 
 use std::sync::LazyLock;
 
-use regex::Regex;
+use crate::rx::Regex;
 
 use crate::model::{warnings, NomCode, Rank};
 use crate::pipeline::authorship_parser::{is_sanctioning_author, AuthState};

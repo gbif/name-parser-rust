@@ -10,6 +10,7 @@ pub mod format;
 pub mod model;
 pub mod pipeline;
 pub mod regexes;
+mod rx;
 pub mod token;
 pub mod unicode;
 pub mod viral;

@@ -54,7 +54,7 @@
 
 use std::sync::LazyLock;
 
-use regex::Regex;
+use crate::rx::Regex;
 
 use crate::model::{warnings, NamePart, NameType, Rank, State};
 use crate::pipeline::authorship_split;

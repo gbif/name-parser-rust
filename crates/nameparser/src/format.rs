@@ -18,7 +18,7 @@
 
 use std::sync::LazyLock;
 
-use regex::Regex;
+use crate::rx::Regex;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::model::enums::{NamePart, NomCode, Rank};

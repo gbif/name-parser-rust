@@ -5,7 +5,7 @@
 
 use std::sync::LazyLock;
 
-use regex::Regex;
+use crate::rx::Regex;
 
 use crate::model::{NamePart, NameType, NomCode, ParseError, Rank, State};
 use crate::pipeline::ParseContext;
