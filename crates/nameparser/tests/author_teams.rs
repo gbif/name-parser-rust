@@ -408,3 +408,76 @@ fn et_al_without_a_first_author_is_the_authorship() {
             .nothing_else();
     }
 }
+
+#[test]
+fn a_team_joined_by_et_is_no_publication() {
+    // "Hal. et Kindb." and "Bonpland et Kunth ex Spreng." were cut off as the title of a work
+    for (raw, year, authors) in [
+        (
+            "C. Müll. Hal. et Kindb.",
+            None,
+            &["C.Müll.Hal.", "Kindb."][..],
+        ),
+        (
+            "Müll. Arg. et Smith, 1880",
+            Some("1880"),
+            &["Müll.Arg.", "Smith"],
+        ),
+        ("Müll. Arg. et al.", None, &["Müll.Arg.", "al."]),
+        ("Humb. Bonpl. et Kunth", None, &["Humb.Bonpl.", "Kunth"]),
+        (
+            "Smith, Jones et al. (1986)",
+            Some("1986"),
+            &["Smith", "Jones", "al."],
+        ),
+        (
+            "Büdel, Henssen & Wessels (1986)",
+            Some("1986"),
+            &["Büdel", "Henssen", "Wessels"],
+        ),
+        (
+            "J. Smith, Mendes de Souza, 1950",
+            Some("1950"),
+            &["J.Smith", "Mendes de Souza"],
+        ),
+    ] {
+        assert_authorship(raw, authors)
+            .comb_authors(year, authors)
+            .nothing_else();
+    }
+    assert_authorship(
+        "Smith, Jones et Brown, [1950]",
+        &["Smith", "Jones", "Brown"],
+    )
+    .comb_authors(Some("1950"), &["Smith", "Jones", "Brown"])
+    .bracketed_year()
+    .nothing_else();
+    assert_name("Abies alba Humb., Bonpland et Kunth ex Spreng.")
+        .species("Abies", "alba")
+        .comb_ex_authors(&["Humb.", "Bonpland", "Kunth"])
+        .comb_authors(None, &["Spreng."])
+        .nothing_else();
+    // inside the brackets of a basionym
+    assert_authorship("(A. Smith, Jones et al., 1990) Brown, 2000", &["Brown"])
+        .bas_authors(Some("1990"), &["A.Smith", "Jones", "al."])
+        .comb_authors(Some("2000"), &["Brown"])
+        .nothing_else();
+    assert_authorship("(C. A. Mey., Ledeb. et Bunge) Trautv.", &["Trautv."])
+        .bas_authors(None, &["C.A.Mey.", "Ledeb.", "Bunge"])
+        .comb_authors(None, &["Trautv."])
+        .nothing_else();
+}
+
+#[test]
+fn a_title_after_an_author_stays_one() {
+    assert_authorship("Smith. Ann. Bot. et Zool. 1950", &["Smith"])
+        .comb_authors(Some("1950"), &["Smith"])
+        .published_in("Ann. Bot. et Zool. 1950")
+        .published_in_year(Some(1950))
+        .nothing_else();
+    assert_authorship("Smith, Phytotaxa (2010)", &["Smith"])
+        .comb_authors(Some("2010"), &["Smith"])
+        .published_in("Phytotaxa (2010)")
+        .published_in_year(Some(2010))
+        .nothing_else();
+}

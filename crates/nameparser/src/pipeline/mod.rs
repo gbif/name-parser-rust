@@ -389,6 +389,10 @@ pub fn run(
                 if let Some(st) = parse_separate_authorship(&mut column, authorship) {
                     if same_authorship(own, &st) {
                         apply_authorship(&mut ctx.name, &st);
+                        // what only the name string says: "Smith, 1900 [1901]" + "Smith, 1900",
+                        // "L. : Fr." + "L."
+                        keep_details(&mut ctx.name.combination_authorship, &own.combination);
+                        keep_details(&mut ctx.name.basionym_authorship, &own.basionym);
                         extra_state = Some(st);
                     } else if may_conflict
                         && !holds_less(&st, own, ctx.name.published_in.as_deref())
@@ -894,6 +898,13 @@ fn parse_separate_authorship(ctx: &mut ParseContext, authorship: String) -> Opti
             &stripandstash::manuscript_in_as_ex(&auth_clean),
             &mut ctx.name,
         );
+        // a column of nothing but the citation, "in Chimonides, 1987": it follows the author of the
+        // name string
+        let auth_clean = if auth_clean.starts_with("in ") || auth_clean.starts_with("In ") {
+            format!(" {auth_clean}")
+        } else {
+            auth_clean
+        };
         let auth_clean = stripandstash::strip_in_author_citations(ctx, auth_clean);
         let auth_clean = stripandstash::strip_authorship_reference_steps(ctx, auth_clean);
         // after the in-citation, as on the name string: "Busk ms in Chimonides, 1987"
@@ -1023,6 +1034,18 @@ fn apply_authorship(name: &mut ParsedName, st: &AuthState) {
     if st.basionym.exists() {
         name.basionym_authorship = st.basionym.clone();
     }
+}
+
+/// Fills in from `own` what the same authorship in another spelling, `now`, does not say: its imprint
+/// year, the brackets of its year and its sanctioning author.
+fn keep_details(now: &mut Authorship, own: &Authorship) {
+    if now.imprint_year.is_none() {
+        now.imprint_year.clone_from(&own.imprint_year);
+    }
+    if now.sanctioning_author.is_none() {
+        now.sanctioning_author.clone_from(&own.sanctioning_author);
+    }
+    now.bracketed_year |= own.bracketed_year && now.year == own.year;
 }
 
 /// Java's repeated `codeState == null || (!codeState.combination.exists() &&

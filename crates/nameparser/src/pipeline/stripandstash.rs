@@ -6368,6 +6368,14 @@ static YEAR_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?-u:\d{4})[a
 
 // ---- Step 47: stripInAuthorInParens ----
 
+/// An author opening with a particle, up to its capital: "de Haan", "von Siebold", "van der Hoeven",
+/// "d'Archiac". Not "'t", "den" or "der", which make "in" part of a surname ("Man in 't Veld",
+/// "in den Bosch").
+const PARTICLE_AUTHOR: &str = concat!(
+    r"(?:(?:de|van|von|v\.|du|da|di|del|della|la|le|zu|zur)\s+(?:(?:der|den|dem|la|las|los)\s+)?",
+    r"|d')\p{Lu}",
+);
+
 /// Java IN_AUTHOR_IN_PARENS (StripAndStash.java:152-154):
 /// `\(([^()]*?)\s+(?:in|apud)\s+(\p{Lu}[^()]*?)\)`, `Pattern.UNICODE_CHARACTER_CLASS` -> keep
 /// default Unicode `\s`, ported verbatim. Both capture groups are LAZY (`[^()]*?`) — NO
@@ -6379,7 +6387,10 @@ static YEAR_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?-u:\d{4})[a
 /// author "anon." (step 37 has already lower-cased "Anon."), as in "(Swainson in Anon. 1837)",
 /// and the "in" may be capitalised, as in [`IN_AUTHOR`].
 static IN_AUTHOR_IN_PARENS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\(([^()]*?)\s+(?:in|In|apud)\s+((?:\p{Lu}|anon\.)[^()]*?)\)").unwrap()
+    Regex::new(&format!(
+        r"\(([^()]*?)\s+(?:in|In|apud)\s+((?:\p{{Lu}}|anon\.|{PARTICLE_AUTHOR})[^()]*?)\)"
+    ))
+    .unwrap()
 });
 
 /// Java IN_AUTHOR_YEAR (StripAndStash.java:241-242): `,?\s*(\d{3,4})\s*\.?\s*$`, no flags. Has
@@ -6448,9 +6459,13 @@ fn strip_in_author_in_parens(ctx: &mut ParseContext, s: String) -> String {
 /// Rust-only: the reference may also be the anonymous author "anon." (step 37 has already
 /// lower-cased "Anon."): "Swainson in Anon. 1837" -> author Swainson, publishedIn "anon. 1837".
 /// Rust-only as well: a capitalised "In" ("Leach In Bowdich, 1819"), as 1,251 ChecklistBank rows
-/// write it, every one of them a citation; Java read it as an author.
+/// write it, every one of them a citation; Java read it as an author. And an author opening with a
+/// particle ([`PARTICLE_AUTHOR`]): "Haime in d'Archiac & Haime, 1853".
 static IN_AUTHOR: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?-u:\s+)(?:in|In|apud)(?-u:\s+)((?:\p{Lu}[^\t\n\x0B\f\r ]|anon\.).*)$").unwrap()
+    Regex::new(&format!(
+        r"(?-u:\s+)(?:in|In|apud)(?-u:\s+)((?:\p{{Lu}}[^\t\n\x0B\f\r ]|anon\.|{PARTICLE_AUTHOR}).*)$"
+    ))
+    .unwrap()
 });
 
 /// Java IN_AUTHOR_PAREN_YEAR (StripAndStash.java:243): `\((\d{4})\)`, no flags. Has `\d`, no
@@ -6608,7 +6623,14 @@ fn strip_ipni_citation(ctx: &mut ParseContext, s: String) -> String {
     // A citation has a title: "Broun, 1909 (1910)" is a year with its imprint year in brackets
     // (ICZN Rec. 22A.2.3), whose "reference" `1909 (1910)` lost the actual year to the bracketed
     // one. Rust-only.
-    if YEARS_ONLY.is_match(group1.as_str()) {
+    // Nor is "Henssen & Wessels (1986)" one, but the team going on. A single word may be a title
+    // ("Phytotaxa (2010)").
+    let team = [" & ", " et ", " and "]
+        .iter()
+        .any(|and| group1.as_str().contains(and));
+    if YEARS_ONLY.is_match(group1.as_str())
+        || (team && in_citation::continues_authors(group1.as_str()))
+    {
         return s;
     }
     let mut reference = java_trim(group1.as_str()).to_string();
@@ -6875,6 +6897,11 @@ fn strip_period_separated_reference(ctx: &mut ParseContext, s: String) -> String
         _ => return s,
     };
     let group1 = caps.get(1).unwrap();
+    // an abbreviated author of two words and co-authors: "Müll. Hal. et Kindb.", "Hand. Mazz. et
+    // Smith"
+    if in_citation::continues_authors(group1.as_str()) {
+        return s;
+    }
     let mut reference = java_trim(group1.as_str()).to_string();
     if reference.ends_with('.') {
         reference.pop();
@@ -6936,37 +6963,13 @@ static COMMA_PREFIXED_REFERENCE: LazyLock<Regex> = LazyLock::new(|| {
 /// publication year of the article, not a zoological/botanical author-year citation).
 /// Truncates to `pm.start(1)` (group 1's start, same "keep the author prefix" reasoning as
 /// steps 49/50) then strips a dangling trailing comma.
-/// The end of an author team, not a reference: capitalised names (with particles) joined by
-/// et / and / &, perhaps with a year — "Zhang et Yang, 1995", "Dubost and Heim de Balsac 1965",
-/// "Ortiz Jaureguizar et al. 1992". A reference has lower-case words and numbers of its own
-/// ("Journal of the Botanical Research Institute of Texas 4(2): 611").
-static AUTHOR_TEAM_TAIL: LazyLock<Regex> = LazyLock::new(|| {
-    let particle = r"(?:de|da|do|dos|van|von|der|den|du|le|la|di|del)";
-    let name = format!(
-        r"(?:{particle}\s+)*\p{{Lu}}[\p{{L}}'.\-]*(?:\s+(?:\p{{Lu}}[\p{{L}}'.\-]*|{particle}))*"
-    );
-    Regex::new(&format!(
-        r"^{name}(?:,\s+{name})*\s+(?:et|and|&)\s+(?:al\.?|{name})(?:(?:,\s*|\s+)\d{{4}}[a-z]?)?\.?$"
-    ))
-    .unwrap()
-});
-
-/// The end of an author list joined by commas alone, its authors with given names: "Sybren de
-/// Hoog, Ruoyu Li". Each name has at most three capitalised words besides its particles.
-static AUTHOR_LIST_TAIL: LazyLock<Regex> = LazyLock::new(|| {
-    let particle = r"(?:de|da|do|dos|van|von|der|den|du|le|la|di|del)";
-    let word = r"\p{Lu}[\p{L}'.\-]*";
-    let name = format!(r"(?:{particle}\s+)*{word}(?:\s+(?:{particle}\s+)*{word}){{0,2}}");
-    Regex::new(&format!(r"^{name}(?:,\s+{name})+$")).unwrap()
-});
-
 fn strip_comma_prefixed_reference(ctx: &mut ParseContext, s: String) -> String {
     if let Some(caps) = COMMA_PREFIXED_REFERENCE.captures(&s) {
         let group1 = caps.get(1).unwrap();
         let reference = java_trim(group1.as_str()).to_string();
         // co-authors, not a title: "Yali Li, Sybren de Hoog, Ruoyu Li" lost all but the first
-        // (#94)
-        if AUTHOR_TEAM_TAIL.is_match(&reference) || AUTHOR_LIST_TAIL.is_match(&reference) {
+        // (#94), "Humb., Bonpland et Kunth ex Spreng." too
+        if in_citation::continues_authors(&reference) {
             return s;
         }
         ctx.name.set_published_in(&reference);
