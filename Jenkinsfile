@@ -5,9 +5,8 @@
 // artifacts publish to their own channels (crates.io / PyPI / CRAN / GitHub Releases), not here —
 // see DISTRIBUTION.md.
 //
-// NOTE: the agent must have a Rust toolchain (rustup / ~/.cargo) for the cdylib step. The single
-// agent builds the cdylib for ITS platform (GBIF's build agents are Linux → linux-x86_64), which
-// is the deploy target; a multi-OS fat JAR would need a matrix or cross-compile (DISTRIBUTION.md §3).
+// NOTE: ci/build-cdylib.sh bootstraps Rust and the cross-compilers, so a plain Linux agent with curl
+// (and ideally python3) builds the native libraries of all five platforms (DISTRIBUTION.md §3).
 
 @Library('gbif-common-jenkins-pipelines') _
 
@@ -41,8 +40,15 @@ pipeline {
     // The Java FFM binding bundles the nameparser-ffi cdylib into its JAR (bindings/java/pom.xml
     // copies target/release/libnameparser_ffi.* into native/${os.detected.classifier}/), so build
     // the release cdylib first. The script bootstraps rustup if the agent has no Rust, so this
-    // runs on a plain `agent any`.
+    // runs on a plain `agent any`. Only for the snapshot deploy below: nothing uses the libraries on
+    // another branch, and the release stage builds its own from the checkout it releases.
     stage('Build native cdylib') {
+      when {
+        allOf {
+          not { expression { params.RELEASE } };
+          branch 'main';
+        }
+      }
       steps {
         sh 'bash ci/build-cdylib.sh'
       }
@@ -95,7 +101,7 @@ pipeline {
             // branch `master`; this repo's default branch is `main`, so name it explicitly (else:
             // "Couldn't find any revision to build" on origin/master).
             git branch: 'main', url: 'https://github.com/gbif/name-parser-rust.git'
-            sh 'bash ci/build-cdylib.sh'
+            sh 'bash ci/build-cdylib.sh --all'   // all five classifier JARs, or no release
             sh "mvn -s \$MAVEN_SETTINGS_XML -f bindings/java/pom.xml -B -Denforcer.skip=true -Darguments=\"-DskipTests -DskipITs -Dnative.staging.dir=\$WORKSPACE/bindings/java/native-staging\" release:prepare release:perform -Dtag=v${params.RELEASE_VERSION} ${releaseArgs}"
           }
         }
