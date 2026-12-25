@@ -2370,3 +2370,30 @@ fn species_author_before_an_infraspecific_phrase() {
         (team(&[]), team(&["Maslin", "Smith"]))
     );
 }
+
+/// `conf.` and `cfr.` are cf., "confer": the first was corrected to the rank marker of a convariety,
+/// the second the epithet.
+#[test]
+fn confer_spelt_otherwise() {
+    for qualifier in ["cf.", "cfr.", "conf."] {
+        assert_name(&format!("Quercus {qualifier} robur L."))
+            .species("Quercus", "robur")
+            .qualifiers(&[(NamePart::Specific, "cf.")])
+            .comb_authors(None, &["L."])
+            .type_(NameType::Informal)
+            .nothing_else();
+    }
+}
+
+/// The qualifier is the one written, also in a name with an epithet `affinis`: `cf.` became `aff.`
+#[test]
+fn a_qualifier_in_a_name_with_affinis() {
+    for qualifier in ["cf.", "aff."] {
+        assert_name(&format!("Protium giganteum Engl. {qualifier} var. affine"))
+            .infra_species("Protium", "giganteum", Rank::Variety, "affine")
+            .qualifiers(&[(NamePart::Infraspecific, qualifier)])
+            .specific_authors(None, &["Engl."])
+            .type_(NameType::Informal)
+            .nothing_else();
+    }
+}

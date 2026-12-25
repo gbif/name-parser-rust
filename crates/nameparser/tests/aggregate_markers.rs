@@ -348,3 +348,20 @@ fn group_before_an_author_or_a_label_is_no_cultivar_group() {
         assert_ne!(pn.rank, Rank::CultivarGroup, "{input}");
     }
 }
+
+/// After a genus alone the marker was dropped, and the genus was left.
+#[test]
+fn a_marker_after_a_genus() {
+    let n = nameparser::parse_name("Taraxacum species group", None, None, None).expect("a name");
+    assert_eq!(n.type_, nameparser::model::NameType::Informal);
+    assert_eq!(n.genus.as_deref(), Some("Taraxacum"));
+    assert_eq!(n.phrase.as_deref(), Some("species group"));
+    // an epithet there, with its author in either column
+    assert_name("Rumphella aggregate")
+        .species("Rumphella", "aggregate")
+        .nothing_else();
+    assert_name_auth("Rumphella aggregate", "Bayer, 1955")
+        .species("Rumphella", "aggregate")
+        .comb_authors(Some("1955"), &["Bayer"])
+        .nothing_else();
+}

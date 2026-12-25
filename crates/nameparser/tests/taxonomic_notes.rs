@@ -1026,3 +1026,16 @@ fn a_bracket_holding_equals_is_set_aside() {
         .phrase("sp. (= RFK/3921)")
         .nothing_else();
 }
+
+/// The authorship after `s.s.` was left unparsed, while the one after `s.str.` was read.
+#[test]
+fn an_authorship_after_sensu_stricto() {
+    for marker in ["s.s.", "s.str."] {
+        assert_name(&format!("Festuca ovina {marker} (L.) Mill."))
+            .species("Festuca", "ovina")
+            .bas_authors(None, &["L."])
+            .comb_authors(None, &["Mill."])
+            .sensu(marker)
+            .nothing_else();
+    }
+}

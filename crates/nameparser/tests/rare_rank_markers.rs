@@ -858,3 +858,19 @@ fn a_cross_between_rank_and_epithet() {
         .nothing_else();
     assert_unparsable("Abies alba var. nigra × Abies nigra", NameType::Formula);
 }
+
+/// The Greek letter of a variety after the author of the species: the epithet was left over, or it
+/// was an author, "Smith dumetorum".
+#[test]
+fn a_greek_letter_after_the_species_author() {
+    for name in [
+        "Rosa canina Smith β dumetorum",
+        "Rosa canina Smith β. dumetorum",
+        "Rosa canina Smith, β dumetorum",
+    ] {
+        assert_name(name)
+            .infra_species("Rosa", "canina", Rank::InfraspecificName, "dumetorum")
+            .specific_authors(None, &["Smith"])
+            .nothing_else();
+    }
+}

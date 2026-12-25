@@ -64,6 +64,7 @@ pub(crate) fn run(ctx: &mut ParseContext) {
     s = unquote_candidatus(s);
     s = strip_quoted_monomial(ctx, s);
     s = apply_missing_genus_placeholder(ctx, s);
+    s = normalise_spelt_out_markers(s);
     s = strip_leading_genus_qualifier(ctx, s);
     s = strip_bracketed_genus_doubt(ctx, s);
     s = strip_shouted_vernacular(ctx, s);
@@ -133,7 +134,6 @@ pub(crate) fn run(ctx: &mut ParseContext) {
     s = normalise_cultivar_spelling(ctx, s);
     s = strip_cultivar_group_grex(ctx, s);
     s = lower_shouted_qualifier(s);
-    s = normalise_spelt_out_markers(s);
     s = strip_rank_nova(ctx, s);
     s = strip_quoted_attributed_author(s);
     s = unquote_manuscript_epithet(s);
@@ -890,6 +890,15 @@ fn strip_stray_qmark_after_marker(s: String) -> String {
         .into_owned()
 }
 
+/// A Greek letter numbering a variety after the author of the species, the usual form of old botanical
+/// works: `Rosa canina L. β dumetorum`, `Rosa canina Smith, 1900 β. dumetorum`. Group 1 what stands
+/// before the letter, group 2 the epithet and what follows. The letter alone went, and the epithet
+/// was left over or became an author, `Smith dumetorum`; it marks an unranked infraspecific name
+/// there as it does right after the epithet (#90).
+static GREEK_LETTER_AFTER_AUTHOR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\p{Lu}\p{Ll}+(?-u:\s+)\p{Ll}[\p{Ll}\-]+(?-u:\s+)[(\p{Lu}](?:.*?[\p{L}.\d)])?)(?-u:\s*),?(?-u:\s+)[\x{03B1}-\x{03C9}](?-u:\.\s*|\s+)(\p{Ll}[\p{Ll}\-]{2,}(?:(?-u:\s).*)?)$").unwrap()
+});
+
 /// Java `StripAndStash.stripInfraRankLetters` (StripAndStash.java:703-717). Strips
 /// Greek-like single-letter rank markers (α, β, …, and the APL-alpha lookalike U+237A) and
 /// informal "***" markers sitting between two lowercase epithets — fungal rank markers
@@ -898,6 +907,12 @@ fn strip_stray_qmark_after_marker(s: String) -> String {
 /// spot-checked against the Java CLI oracle, which then parses the collapsed three-word
 /// form as a normal trinomial).
 fn strip_infra_rank_letters(_ctx: &mut ParseContext, s: String) -> String {
+    if let Some(caps) = GREEK_LETTER_AFTER_AUTHOR.captures(&s) {
+        let last = caps[1].split_whitespace().last().unwrap_or_default();
+        if !is_rank_marker_word(last.trim_end_matches('.')) {
+            return format!("{} infrasp. {}", &caps[1], &caps[2]);
+        }
+    }
     if s.contains('\u{237A}') || GREEK_MARKER_TEST.is_match(&s) || STAR_MARKER_TEST.is_match(&s) {
         let s = fancy_replace_all(&GREEK_MARKER, &s, |caps| format!("{} ", &caps[1]));
         return fancy_replace_all(&STAR_MARKER, &s, |_| " ".to_string());
@@ -1617,7 +1632,7 @@ static TRAILING_QUALIFIER: LazyLock<Regex> = LazyLock::new(|| {
 /// cf. var. giganteum`, `Swartzia flaemingii Raddi cf. flaemingii` (#214). The groups: the name up
 /// to the qualifier, its species epithet, the rest, a rank marker, the infraspecific epithet.
 static QUALIFIER_AFTER_AUTHOR: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(\p{Lu}\p{Ll}+(?-u:\s+)(\p{Ll}[\p{Ll}\-]+)(?-u:\s+)[\p{Lu}(].*?)(?-u:\s+)(?:cf|aff)\.?(?-u:\s+)(((?:var|subsp|ssp|f|fo|forma)\.?(?-u:\s+))?(\p{Ll}[\p{Ll}\-]+).*)$").unwrap()
+    Regex::new(r"^(\p{Lu}\p{Ll}+(?-u:\s+)(\p{Ll}[\p{Ll}\-]+)(?-u:\s+)[\p{Lu}(].*?)(?-u:\s+)(cf|aff)\.?(?-u:\s+)(((?:var|subsp|ssp|f|fo|forma)\.?(?-u:\s+))?(\p{Ll}[\p{Ll}\-]+).*)$").unwrap()
 });
 /// `vel aff.` or `vel cf.` behind a name, "this or one close to it": `Garcinia riparia vel aff.`,
 /// `Pisonia macrocarpa Miranda vel aff.`, `Dalbergia densa var. australis vel aff.`. The `vel` was
@@ -1676,23 +1691,16 @@ fn stash_misplaced_qualifier(ctx: &mut ParseContext, s: String) -> String {
     if let Some(caps) = QUALIFIER_AFTER_AUTHOR.captures(&s) {
         if !NO_QUALIFIED_EPITHET.contains(&&caps[2])
             && !caps[1].contains('[')
-            && (caps.get(4).is_some() || caps[5] == caps[2])
+            && (caps.get(5).is_some() || caps[6] == caps[2])
         {
-            ctx.pending_qualifier = Some(
-                if caps[0].contains(" aff") {
-                    "aff."
-                } else {
-                    "cf."
-                }
-                .to_string(),
-            );
+            ctx.pending_qualifier = Some(format!("{}.", &caps[3]));
             // an autonym with no marker is one of no rank we could tell
-            let marker = if caps.get(4).is_some() {
+            let marker = if caps.get(5).is_some() {
                 ""
             } else {
                 "infrasp. "
             };
-            return format!("{} {marker}{}", &caps[1], &caps[3]);
+            return format!("{} {marker}{}", &caps[1], &caps[4]);
         }
     }
     s
@@ -4156,10 +4164,12 @@ static SHOUTED_QUALIFIER: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// `c.f.` written with two dots for cf., in lower case before an epithet: `Dracaena c.f.
-/// afromontana Mildbr` (#246). The `c` became the epithet. Not the initials of an author: `C.F.
+/// afromontana Mildbr` (#246). The `c` became the epithet. Or `conf.` and `cfr.`, which the Latin
+/// "confer" is abbreviated to as well: `Quercus conf. robur` was a convariety. Not the initials of an author: `C.F.
 /// Liang`.
-static SPELT_OUT_CF: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(^|(?-u:\s))c\.(?-u:\s?)f\.((?-u:\s+)\p{Ll})").unwrap());
+static SPELT_OUT_CF: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(^|(?-u:\s))(?:c\.(?-u:\s?)f\.|conf\.|cfr\.?)((?-u:\s+)\p{Ll})").unwrap()
+});
 
 /// See [`SPELT_OUT_CF`].
 fn normalise_spelt_out_markers(s: String) -> String {
@@ -6017,6 +6027,15 @@ fn strip_sensu_stricto_ss(ctx: &mut ParseContext, s: String) -> String {
             if !name.is_empty() && INDET_AFTER_SENSU.is_match(junk) {
                 return format!("{name} {junk}");
             }
+            // nor the authorship straight behind the epithet, as in `strip_sensu_lato_remainder`
+            let after_epithet = !name.contains(' ')
+                || name
+                    .split_whitespace()
+                    .last()
+                    .is_some_and(|w| w.chars().all(char::is_lowercase));
+            if after_epithet && AUTHORSHIP_START.is_match(junk) {
+                return format!("{name} {junk}");
+            }
             ctx.set_pending_unparsed(junk);
         }
         return name.to_string();
@@ -6542,8 +6561,12 @@ fn strip_aggregate_suffix(ctx: &mut ParseContext, s: String) -> String {
         // Rust-only: after a genus alone (or with its subgenus) `agg.` is kept, so that
         // NameTokens reads the aggregate of an unnamed species as it reads `Genus sp.`:
         // `Taraxacum agg.`, `Acalitus (Aus) agg.` Stripped, the genus was left with no trace of
-        // the marker. Not `aggregate`, an epithet too: `Rumphella aggregate`.
-        if super::name_tokens::is_aggregate_marker(m.as_str().trim().trim_end_matches('.'))
+        // the marker. So are `Taraxacum species group` and `aggregate`, which is an epithet there:
+        // `Rumphella aggregate`.
+        let marker = m.as_str().trim().trim_end_matches('.');
+        if (super::name_tokens::is_aggregate_marker(marker)
+            || marker == "aggregate"
+            || marker.starts_with("species "))
             && !rest.is_empty()
             && rest
                 .split_whitespace()
