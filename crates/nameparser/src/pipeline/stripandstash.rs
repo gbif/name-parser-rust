@@ -61,6 +61,7 @@ pub(crate) fn run(ctx: &mut ParseContext) {
     s = lower_capitalised_rank(s);
     s = keep_lowest_infrageneric(ctx, s);
     s = extract_generic_author(ctx, s);
+    s = unquote_candidatus(s);
     s = strip_quoted_monomial(ctx, s);
     s = apply_missing_genus_placeholder(ctx, s);
     s = strip_leading_genus_qualifier(ctx, s);
@@ -1158,13 +1159,56 @@ fn strip_strain_designation(ctx: &mut ParseContext, s: String) -> String {
         let whole = caps.get(0).unwrap();
         let prefix = java_trim(&s[..whole.start()]).to_string();
         if !prefix.is_empty() && prefix.chars().next().is_some_and(|c| c.is_uppercase()) {
-            ctx.name.phrase = Some(java_trim(&caps[2]).to_string());
             ctx.name.type_ = NameType::Informal;
+            if INFRASPECIFIC_NAME.is_match(&prefix) {
+                ctx.name.phrase = Some(format!("str. {}", java_trim(&caps[2])));
+                return prefix;
+            }
+            ctx.name.phrase = Some(java_trim(&caps[2]).to_string());
             return format!("{prefix} str.");
         }
     }
+    // the same with no quotes
+    if let Some(caps) = NAMED_STRAIN.captures(&s) {
+        let (name, strain) = (&caps[1], &caps[3]);
+        if name.ends_with(" str")
+            || name.ends_with(" strain")
+            || is_indet_species_marker(second_word(name))
+        {
+            return s;
+        }
+        ctx.name.type_ = NameType::Informal;
+        if INFRASPECIFIC_NAME.is_match(name) {
+            ctx.name.phrase = Some(caps[2].to_string());
+            return name.to_string();
+        }
+        ctx.name.phrase = Some(strain.to_string());
+        return format!("{name} str.");
+    }
     s
 }
+
+/// A bi- or trinomial with no author (group 1) and its strain (group 2), named (group 3): `Bacillus
+/// anthracis str. Ames`, `Escherichia coli strain Nissle 1917`, `Escherichia coli str. K-12 substr.
+/// MG1655`, `Pseudomonas syringae pv. tomato str. DC3000`. All that follows the word is the strain, no
+/// author: a strain is no taxon and has none (ICNP Principle 2).
+static NAMED_STRAIN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        &r#"^((?:Candidatus\s+|Ca\.\s+)?\p{Lu}\p{Ll}+\s+\p{Ll}[\p{Ll}\-]+(?:<INFRA>|\s+\p{Ll}{3,}))\s+((?:str|strain)\.?\s+([^\s'".](?:.*\S)?))\s*$"#
+            .replace("<INFRA>", INFRASPECIFIC_HEAD),
+    )
+    .unwrap()
+});
+
+/// A name with an infraspecific epithet and no author. Its strain is written in the phrase with the
+/// marker, as after a serovar, and the rank stays the name's: the rank STRAIN would take the place
+/// of the epithet.
+static INFRASPECIFIC_NAME: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^(?:Candidatus\s+|Ca\.\s+)?\p{Lu}\p{Ll}+\s+\p{Ll}[\p{Ll}\-]+\s+(?:(?:subsp|ssp|var|pv|bv|biovar|f|forma)\.?\s+)?\p{Ll}{3,}$",
+    )
+    .unwrap()
+});
 
 // ---- Step 9: stashTrailingStrainCode ----
 
@@ -1207,7 +1251,7 @@ fn strip_strain_designation(ctx: &mut ParseContext, s: String) -> String {
 /// the code became an author and its last digits were left over.
 static TRAILING_STRAIN_CODE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        &r"^((?:Candidatus\s+)?\[?[\p{Lu}][\p{Ll}]+\]?\s+(?:(?:cf|aff|nr|near)\.?\s+)?[\p{Ll}]+<INFRA>)\s+((?:<LABEL>\s+)?(?:[dr]?RNA[a-zA-Z0-9_\-]*|[\p{Lu}][\p{L}\d:/_.\-]*\d(?:[\p{L}\d_\-:/.]*[\p{L}\d_\-:/])?|[\p{Lu}][\p{Lu}\d]*_[\p{Lu}\d_]*[\p{Lu}\d]|\d(?:[\p{L}\d_:/.\-]*[\p{L}\d])?))\.?\s*$"
+        &r"^((?:Candidatus\s+)?\[?[\p{Lu}][\p{Ll}]+\]?\s+(?:(?:cf|aff|nr|near)\.?\s+)?[\p{Ll}]+<INFRA>)\s+((?:<LABEL>\s+)?(?:[dr]?RNA[a-zA-Z0-9_\-]*|[\p{Lu}][\p{L}\d:/_.\-]*\d(?:[\p{L}\d_\-:/.]*[\p{L}\d_\-:/])?|[\p{Lu}][\p{Lu}\d]*_[\p{Lu}\d_]*[\p{Lu}\d]|\d(?:[\p{L}\d_:/.\-]*[\p{L}\d])?)(?:\s+substr\.?\s+\S+)?)\.?\s*$"
             .replace("<INFRA>", INFRASPECIFIC_HEAD)
             .replace("<LABEL>", CODE_LABEL),
     )
@@ -1960,8 +2004,9 @@ fn rank_of_marker(w: &str) -> Option<Rank> {
 /// the standalone `NameType::Identifier` path in `preflight` (shared `culture_collections` list).
 static TRAILING_CULTURE_ACCESSION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(
-        r"^([\p{{Lu}}][\p{{Ll}}]+[ ]+[\p{{Ll}}]+{})[ ]+({}[ :=_\-]*(?:[A-Z]{{1,4}}\-)?[0-9][0-9A-Za-z.:\-]*{})$",
+        r"^([\p{{Lu}}][\p{{Ll}}]+[ ]+[\p{{Ll}}]+{})[ ]+((?:{}[ ]+)?{}[ :=_\-]*(?:[A-Z]{{1,4}}\-)?[0-9][0-9A-Za-z.:\-]*{})$",
         INFRASPECIFIC_HEAD,
+        CODE_LABEL,
         super::culture_collections::acronym_alternation(),
         EQUIVALENT_ACCESSIONS
     ))
@@ -1989,8 +2034,9 @@ fn stash_trailing_culture_accession(ctx: &mut ParseContext, s: String) -> String
 /// name, group 3 the code.
 static TRAILING_ACCESSION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        &r"^((?:Candidatus\s+)?[\p{Lu}][\p{Ll}]+\s+(?:(?:cf|aff|nr|near)\.?\s+)?[\p{Ll}]+<INFRA>)\s+(\p{Lu}{2,}[\p{Lu}\d]*\s+([\p{L}\d][\p{L}\d_\-.:/]*)<EQ>)$"
+        &r"^((?:Candidatus\s+)?[\p{Lu}][\p{Ll}]+\s+(?:(?:cf|aff|nr|near)\.?\s+)?[\p{Ll}]+<INFRA>)\s+((?:<LABEL>\s+)?\p{Lu}{2,}[\p{Lu}\d]*\s+([\p{L}\d][\p{L}\d_\-.:/]*)<EQ>)$"
             .replace("<INFRA>", INFRASPECIFIC_HEAD)
+            .replace("<LABEL>", CODE_LABEL)
             .replace("<EQ>", EQUIVALENT_ACCESSIONS),
     )
     .unwrap()
@@ -3503,6 +3549,18 @@ fn collapse_whitespace(s: &str) -> String {
 /// convention as leaving a trailing `$` outside — anchors aren't `u`-sensitive either way).
 static CANDIDATUS_PREFIX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?i)^(?-u:["']?(?:Candidatus|Ca\.)\s+)"#).unwrap());
+
+/// A Candidatus name in quotes, the style of the IJSEM, with anything behind it: `'Candidatus
+/// Liberibacter asiaticus' Jagoueix et al. 1994`.
+static QUOTED_CANDIDATUS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"^["'“”„‘’]((?:Candidatus|Ca\.)\s[^"“”„‘’]*?[\p{L}.])["'“”‘’](\s|,|$)"#).unwrap()
+});
+
+/// Drops both quotes of a [`QUOTED_CANDIDATUS`]. Java dropped the opening one only, and the other
+/// went to the author, `'Jagoueix`, or kept a strain or `sp.` behind it from being seen.
+fn unquote_candidatus(s: String) -> String {
+    QUOTED_CANDIDATUS.replace(&s, "$1$2").into_owned()
+}
 
 /// Java `StripAndStash.stripCandidatus` (StripAndStash.java:963-973). A leading
 /// "Candidatus "/"Ca. " prefix (optionally quoted, e.g. `"Candidatus Something`) marks a

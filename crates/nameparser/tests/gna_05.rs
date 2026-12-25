@@ -602,8 +602,10 @@ fn removing_nomenclatural_annotations() {
         .bas_authors(Some("1990"), &["Osada", "Kobayasi"])
         .nom_note("comb. nov.")
         .nothing_else();
+    // the strain Fusaro, in either case: no epithet
     assert_name("Methanosarcina barkeri str. fusaro")
-        .infra_species("Methanosarcina", "barkeri", Rank::Strain, "fusaro")
+        .indet("Methanosarcina", "barkeri", Rank::Strain)
+        .phrase("fusaro")
         .nothing_else();
     assert_name("Arthopyrenia hyalospora (Nyl.) R.C. Harris comb. nov.")
         .species("Arthopyrenia", "hyalospora")
