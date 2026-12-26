@@ -1060,3 +1060,48 @@ fn an_aggregate_marker_in_the_authorship() {
         .comb_authors(None, &["L."])
         .nothing_else();
 }
+
+/// A name with its author is a name, its uncertain placement a note. It was no name at all, a
+/// placeholder, or with the authorship apart left the words unparsed.
+#[test]
+fn incertae_sedis_after_the_author() {
+    for tail in [
+        " incertae sedis",
+        ", incertae sedis",
+        " (incertae sedis)",
+        " [Incertae Sedis]",
+    ] {
+        assert_name(&format!("Aus bus Jones, 1900{tail}"))
+            .species("Aus", "bus")
+            .comb_authors(Some("1900"), &["Jones"])
+            .sensu("incertae sedis")
+            .nothing_else();
+        assert_name_auth("Aus bus", &format!("Jones, 1900{tail}"))
+            .species("Aus", "bus")
+            .comb_authors(Some("1900"), &["Jones"])
+            .sensu("incertae sedis")
+            .nothing_else();
+    }
+    assert_name("Aus bus (Smith) Jones incertae sedis")
+        .species("Aus", "bus")
+        .bas_authors(None, &["Smith"])
+        .comb_authors(None, &["Jones"])
+        .sensu("incertae sedis")
+        .nothing_else();
+    assert_name("Aus Jones, 1900 incertae sedis")
+        .monomial("Aus")
+        .comb_authors(Some("1900"), &["Jones"])
+        .sensu("incertae sedis")
+        .nothing_else();
+    assert_name_auth("Aus bus", "incertae sedis")
+        .species("Aus", "bus")
+        .sensu("incertae sedis")
+        .nothing_else();
+    // without an author it stands for the unplaced members of the taxon
+    assert_placeholder("Aus incertae sedis")
+        .taxon("Aus")
+        .taxon_rank(Rank::Unranked)
+        .rank(Rank::Unranked)
+        .phrase("incertae sedis")
+        .nothing_else();
+}

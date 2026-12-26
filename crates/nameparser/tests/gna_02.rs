@@ -372,10 +372,14 @@ fn infraspecies_with_rank_icn() {
         .comb_authors(None, &["Rosenst."])
         .specific_authors(None, &["L."])
         .nothing_else();
-    // "agamosp." marker — parser captures the chloocladus token as infrasp epithet
-    // but the rank stays SPECIES (per RankMarkers.put("agamosp", Rank.SPECIES)).
+    // an agamospecies within a species: a trinomial whose rank is unknown (Java: SPECIES)
     assert_name("Rubus fruticosus agamosp. chloocladus (W.C.R. Watson) A. & D. Löve")
-        .infra_species("Rubus", "fruticosus", Rank::Species, "chloocladus")
+        .infra_species(
+            "Rubus",
+            "fruticosus",
+            Rank::InfraspecificName,
+            "chloocladus",
+        )
         .comb_authors(None, &["A.Löve", "D.Löve"])
         .bas_authors(None, &["W.C.R.Watson"])
         .nothing_else();

@@ -56,12 +56,6 @@ fn race_marker() {
         )
         .comb_authors(None, &["Namysl."])
         .nothing_else();
-    // the numbered physiological race of a plant pathogen is no rank
-    assert_name("Fusarium oxysporum f. sp. cubense race 4")
-        .infra_species("Fusarium", "oxysporum", Rank::FormaSpecialis, "cubense")
-        .code(NomCode::Botanical)
-        .partial("race")
-        .nothing_else();
     // with no epithet after it, "r." ends an abbreviated author name
     assert_name("Rubus deznensis Ny r.")
         .species("Rubus", "deznensis")
@@ -732,6 +726,102 @@ fn klepton_before_the_epithet() {
             .code(NomCode::Zoological)
             .nothing_else();
     }
+}
+
+/// The agamospecies and microspecies of apomictic plants are species. The marker was a species
+/// missing its epithet, or the epithet itself.
+#[test]
+fn agamospecies_and_microspecies() {
+    for marker in ["agamosp.", "agamospecies", "microsp.", "microspecies"] {
+        assert_name(&format!("Taraxacum {marker} alatum H.Lindb."))
+            .species("Taraxacum", "alatum")
+            .comb_authors(None, &["H.Lindb."])
+            .nothing_else();
+        // within a species, a trinomial of unknown rank
+        assert_name(&format!(
+            "Rubus fruticosus {marker} chloocladus W.C.R.Watson"
+        ))
+        .infra_species(
+            "Rubus",
+            "fruticosus",
+            Rank::InfraspecificName,
+            "chloocladus",
+        )
+        .comb_authors(None, &["W.C.R.Watson"])
+        .nothing_else();
+    }
+    assert_name("Taraxacum sect. Ruderalia agamosp. alatum")
+        .species_ig("Taraxacum", "Ruderalia", "alatum")
+        .nothing_else();
+}
+
+/// The races of a plant pathogen are told by the host cultivars they infect and carry a number, which
+/// was lost: "race" was left unparsed, or became an epithet.
+#[test]
+fn physiological_races() {
+    for (name, rank, epithet, code, phrase) in [
+        (
+            "Puccinia graminis f. sp. tritici race 5",
+            Rank::FormaSpecialis,
+            "tritici",
+            NomCode::Botanical,
+            "race 5",
+        ),
+        (
+            "Puccinia graminis f. sp. tritici race TTKSK (Ug99)",
+            Rank::FormaSpecialis,
+            "tritici",
+            NomCode::Botanical,
+            "race TTKSK (Ug99)",
+        ),
+        (
+            "Puccinia graminis f. sp. tritici strain 5",
+            Rank::FormaSpecialis,
+            "tritici",
+            NomCode::Botanical,
+            "strain 5",
+        ),
+        (
+            "Puccinia graminis f. sp. tritici (race 15B-1)",
+            Rank::FormaSpecialis,
+            "tritici",
+            NomCode::Botanical,
+            "race 15B-1",
+        ),
+        (
+            "Puccinia graminis pv. tomato race 1",
+            Rank::Pathovar,
+            "tomato",
+            NomCode::Bacterial,
+            "race 1",
+        ),
+        (
+            "Puccinia graminis f. sp. cubense tropical race 4",
+            Rank::FormaSpecialis,
+            "cubense",
+            NomCode::Botanical,
+            "tropical race 4",
+        ),
+    ] {
+        assert_name(name)
+            .infra_species("Puccinia", "graminis", rank, epithet)
+            .code(code)
+            .type_(NameType::Informal)
+            .phrase(phrase)
+            .nothing_else();
+    }
+    assert_name("Puccinia graminis f. sp. tritici Erikss. & Henning race 5")
+        .infra_species("Puccinia", "graminis", Rank::FormaSpecialis, "tritici")
+        .comb_authors(None, &["Erikss.", "Henning"])
+        .code(NomCode::Botanical)
+        .type_(NameType::Informal)
+        .phrase("race 5")
+        .nothing_else();
+    assert_name("Bremia lactucae race 5")
+        .species("Bremia", "lactucae")
+        .type_(NameType::Informal)
+        .phrase("race 5")
+        .nothing_else();
 }
 
 /// `Var.` and `SUBSP.` were taken for authors.

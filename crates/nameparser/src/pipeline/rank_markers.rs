@@ -31,8 +31,8 @@ use crate::model::Rank;
 /// Java `RankMarkers.LETTER_SUBDIVISION` (`RankMarkers.java:21`): the synthetic
 /// single-token marker `StripAndStash` substitutes for informal letter-based species
 /// subdivisions ("a.", "b.", "a.b." — old floras) so the normal rank-marker machinery
-/// (this module) treats the following epithet as an infraspecific of the unmappable rank
-/// [`Rank::Other`]. Never appears in user input. (`stripandstash.rs` carries its own
+/// (this module) treats the following epithet as an infraspecific one whose rank is unknown,
+/// [`Rank::InfraspecificName`] (Java: OTHER). Never appears in user input. (`stripandstash.rs` carries its own
 /// same-valued private copy of this literal, predating this module — see this module's
 /// own doc comment.)
 pub const LETTER_SUBDIVISION: &str = "infrasubdivision";
@@ -43,7 +43,7 @@ pub const LETTER_SUBDIVISION: &str = "infrasubdivision";
 /// infraspecific separator between two lowercase epithets).
 static INFRASPECIFIC: LazyLock<HashMap<&'static str, Rank>> = LazyLock::new(|| {
     HashMap::from([
-        (LETTER_SUBDIVISION, Rank::Other),
+        (LETTER_SUBDIVISION, Rank::InfraspecificName),
         ("subsp", Rank::Subspecies),
         ("ssp", Rank::Subspecies),
         ("var", Rank::Variety),
@@ -70,7 +70,12 @@ static INFRASPECIFIC: LazyLock<HashMap<&'static str, Rank>> = LazyLock::new(|| {
         ("natio", Rank::Natio),
         ("mut", Rank::Mutatio),
         ("mutatio", Rank::Mutatio),
+        // straight after the genus the marker of a plain species, see `strip_species_rank`; after a
+        // species epithet Assemble makes it INFRASPECIFIC_NAME
         ("agamosp", Rank::Species),
+        ("microsp", Rank::Species),
+        ("agamospecies", Rank::Species),
+        ("microspecies", Rank::Species),
         ("agamossp", Rank::Subspecies),
         ("agamovar", Rank::Variety),
         ("conv", Rank::Convariety),
@@ -488,8 +493,11 @@ mod tests {
     }
 
     #[test]
-    fn letter_subdivision_synthetic_marker_maps_to_rank_other() {
-        assert_eq!(match_infraspecific(LETTER_SUBDIVISION), Some(Rank::Other));
+    fn letter_subdivision_synthetic_marker_has_an_unknown_rank() {
+        assert_eq!(
+            match_infraspecific(LETTER_SUBDIVISION),
+            Some(Rank::InfraspecificName)
+        );
     }
 
     #[test]

@@ -334,6 +334,12 @@ pub(crate) fn finish(ctx: &mut ParseContext, auth_state: Option<&AuthState>) {
     // code to what the rank requires and warn (e.g. supersect. is botany-only).
     code_inference::apply_rank_code_mismatch(ctx);
 
+    // A trinomial is no species: the rank of a marker that is one only straight after the genus,
+    // "Rubus fruticosus agamosp. chloocladus", is unknown. Java kept SPECIES.
+    if ctx.name.rank == Rank::Species && ctx.name.infraspecific_epithet.is_some() {
+        ctx.name.rank = Rank::InfraspecificName;
+    }
+
     // Step 13: zoological trinomials default to SUBSPECIES, not the generic
     // INFRASPECIFIC_NAME: ICZN doesn't use rank markers for subspecies, so a bare "Genus
     // species infra" with the zoological code (given by the caller, or by a zoological-only

@@ -515,6 +515,31 @@ static ANCHORED_PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
     ))
     .unwrap()
 });
+/// The placement note behind something else (group 1), itself group 2.
+static INCERTAE_SEDIS_NOTE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(.*?)(?-u:[\s,;]*[(\[]?\s*\b)((?i:incertae(?-u:\s+)sedis|inc\.(?-u:\s*)sed))\.?(?-u:\s*)[)\]]?$")
+        .unwrap()
+});
+/// A genus, perhaps with a subgenus, that is followed by an author with a year or an author in
+/// brackets, or a bi- or trinomial followed by any author.
+static NAME_WITH_AUTHOR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^\p{Lu}\p{Ll}+(?:(?-u:\s+)\(\p{Lu}\p{Ll}+\))?(?:(?-u:\s+)(?:\(?\p{Lu}[^\d]*,?(?-u:\s+)\(?(?-u:1[789]\d\d|20\d\d)\)?|\(\p{Lu}[^()]*\)(?-u:\s+)\p{Lu}.*)$|(?:(?-u:\s+)(?:\p{Ll}{1,6}\.(?-u:\s*))?\p{Ll}[\p{Ll}\-]+)+(?-u:\s+)\(?(?:\p{Ll}{1,3}(?-u:\s+)){0,2}\p{Lu})",
+    )
+    .unwrap()
+});
+
+/// What stands before a closing "incertae sedis", and that note in lower case.
+pub(super) fn cut_incertae_sedis(s: &str) -> Option<(&str, String)> {
+    let caps = INCERTAE_SEDIS_NOTE.captures(s)?;
+    let note = caps[2].split_whitespace().collect::<Vec<_>>().join(" ");
+    let note = match note.to_lowercase() {
+        n if n.starts_with("inc.") => "inc. sed.".to_string(),
+        n => n,
+    };
+    Some((caps.get(1).unwrap().as_str(), note))
+}
+
 // One to four lowercase words ending in a generic organism word. Group 1 = the qualifier words
 // before it (`marine `, `delta `), group 2 = the remainder after it.
 static ORGANISM_LABEL: LazyLock<Regex> = LazyLock::new(|| {
@@ -954,6 +979,16 @@ pub fn run(original: &str, ctx: &mut ParseContext) -> Result<(), ParseError> {
     }
     if lower.starts_with("non ") && (!NON_HOMONYM.is_match(&s) || s.contains('=')) {
         return Err(ParseError::new(NameType::Other, None, original));
+    }
+
+    // A name with its author is a name however uncertain its placement, which is a note on it:
+    // `Aus bus Jones, 1900 incertae sedis`. Without an author the words stand for the unplaced
+    // members of a taxon, see below.
+    if let Some((name, note)) = cut_incertae_sedis(&s).filter(|(n, _)| NAME_WITH_AUTHOR.is_match(n))
+    {
+        ctx.name.add_taxonomic_note(&note);
+        s = name.to_string();
+        ctx.working = s.clone();
     }
 
     // A placeholder keyword after a real taxon keeps the taxon: it is the anchor of the

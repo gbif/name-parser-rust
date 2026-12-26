@@ -68,7 +68,7 @@ fn a_new_or_revived_status() {
         ("Aus bus (Smith, 1900) (stat. nov.)", "stat. nov."),
         (
             "Aus bus (Smith, 1900) stat. et comb. nov.",
-            "stat. & comb. nov.",
+            "stat. et comb. nov.",
         ),
         ("Aus bus (Smith, 1900), n. comb.", "n. comb."),
         ("Aus bus (Smith, 1900), nov. comb.", "nov. comb."),
@@ -106,7 +106,22 @@ fn a_list_of_notes() {
             "Abies alba Mill. gen. nov., sp. nov.",
             "gen. nov., sp. nov.",
         ),
-        ("Abies alba Mill., gen. et sp. nov.", "gen. & sp. nov."),
+        ("Abies alba Mill., gen. et sp. nov.", "gen. et sp. nov."),
+        // Latin as they are, whichever "and" the source has, but not between two authors
+        ("Abies alba Mill., gen. & sp. nov.", "gen. et sp. nov."),
+        (
+            "Abies alba Mill. [nom. et typ. cons.]",
+            "nom. et typ. cons.",
+        ),
+        ("Abies alba Mill., nom. & typ. cons.", "nom. et typ. cons."),
+        (
+            "Abies alba Mill., nom. and typ. cons.",
+            "nom. et typ. cons.",
+        ),
+        (
+            "Abies alba Mill. nom. nov. pro Aus cus Smith et Jones",
+            "nom. nov. pro Aus cus Smith & Jones.",
+        ),
         // the article of the Code the name is invalid under was an author "Art."
         (
             "Abies alba Mill., nom. inval. (Art. 36.1)",
@@ -194,4 +209,53 @@ fn surnames_like_a_note() {
         .species("Aus", "bus")
         .comb_authors(Some("1950"), &["SS Rao"])
         .nothing_else();
+}
+
+/// With the basionym author behind it the note was read as the epithet `comb` and an author.
+#[test]
+fn a_note_before_the_basionym_author() {
+    for note in [
+        "comb. nov.",
+        "stat. nov.",
+        "nom. nov.",
+        "sp. nov.",
+        "nom. nud.",
+    ] {
+        assert_name(&format!("Aus bus {note} (Smith) Jones"))
+            .species("Aus", "bus")
+            .bas_authors(None, &["Smith"])
+            .comb_authors(None, &["Jones"])
+            .nom_note(note)
+            .nothing_else();
+    }
+    assert_name("Aus bus subsp. cus comb. nov. (Smith, 1900) de Vries, 1950")
+        .infra_species("Aus", "bus", Rank::Subspecies, "cus")
+        .bas_authors(Some("1900"), &["Smith"])
+        .comb_authors(Some("1950"), &["de Vries"])
+        .nom_note("comb. nov.")
+        .nothing_else();
+    assert_name_auth("Aus bus", "comb. nov. (Smith) Jones")
+        .species("Aus", "bus")
+        .bas_authors(None, &["Smith"])
+        .comb_authors(None, &["Jones"])
+        .nom_note("comb. nov.")
+        .nothing_else();
+}
+
+/// In the authorship column the bracket was read as authors, "L.Mill.non".
+#[test]
+fn a_homonym_note_before_the_nomenclatural_one() {
+    for authorship in [
+        "Mill. [non L.] nom. nud.",
+        "Mill. (non L.) nom. nud.",
+        "Mill. [non L.], nom. nud.",
+        "Mill., nom. nud. [non L.]",
+    ] {
+        assert_name_auth("Abies alba", authorship)
+            .species("Abies", "alba")
+            .comb_authors(None, &["Mill."])
+            .sensu("non L.")
+            .nom_note("nom. nud.")
+            .nothing_else();
+    }
 }

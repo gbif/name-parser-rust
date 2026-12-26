@@ -28,6 +28,7 @@ nosplit	Cyclostoma (Cyclophorus vel Leptopoma) thersites Shuttleworth 1852				-	
 nosplit	Ovis Aries Linnæus, 1758		SPECIES	ZOOLOGICAL	-	structural: "Ovis Aries" alone is a genus and its author, the epithet shows only with the authorship after it
 nosplit	Pentapanax angelicifoliusGriseb.				-	structural
 nosplit	Polypodium pectinatum (L. f.) typica Rosent				-	structural
+nosplit	Puccinia graminis f. sp. tritici Erikss. & Henning race 5				-	structural
 nosplit	fungi Meigen, 1830				-	structural
 nosplit	Loranthus incanus Schumach. & Thonn.  sessilis Sprague				-	structural
 separate	Stebbinsoseris gen. nov. ined.				combinationAuthorship,nomenclaturalNote	structural: "nov." opening the authorship column is no new-genus note
@@ -60,7 +61,9 @@ separate	Physa turrita subterclass Tectipleura A. E. Férussac, 1814				combinat
 embedded	Xylopia phloiodora	Xylopia phloiodora Mildbr.			combinationAuthorship	structural: a name repeated in front of its authorship is only dropped from the authorship column
 redundant	Xylopia phloiodora	Xylopia phloiodora Mildbr.			combinationAuthorship	structural: a name repeated in front of its authorship is only dropped from the authorship column
 embedded	Aus bus subsp. cus	Aus bus subsp. cus (Mill.) De Wild.			basionymAuthorship,combinationAuthorship,state,unparsed	structural: a name repeated in front of its authorship is only dropped from the authorship column
+embedded	Aus bus	incertae sedis			phrase,taxonomicNote,type	deliberate: in the authorship column a note on the named species, right after a bare name the placeholder for its unplaced members
 redundant	Aus bus subsp. cus	Aus bus subsp. cus (Mill.) De Wild.			basionymAuthorship,combinationAuthorship,state,unparsed	structural: a name repeated in front of its authorship is only dropped from the authorship column
+redundant	Aus bus	incertae sedis			phrase,type	deliberate: in the authorship column a note on the named species, right after a bare name the placeholder for its unplaced members
 separate	Carcinus maenas subsection Heterotremata section Eubrachyura (Linnaeus, 1758)				basionymAuthorship,combinationAuthorship,warnings	structural: the classification glued behind the name is no start of an authorship column
 separate	Bosmina coregoni lilljeborgi parvorder Cladoceromorpha Sars				combinationAuthorship,warnings	structural: the classification glued behind the name is no start of an authorship column
 separate	Chimaera infraphylum Gnathostomata Linnaeus, 1758				combinationAuthorship,warnings	structural: the classification glued behind the name is no start of an authorship column

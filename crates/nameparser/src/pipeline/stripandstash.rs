@@ -101,6 +101,7 @@ pub(crate) fn run(ctx: &mut ParseContext) {
     s = stash_bracketed_rank_note(ctx, s);
     s = split_glued_year(ctx, s);
     s = strip_strain_designation(ctx, s);
+    s = stash_physiological_race(ctx, s);
     s = stash_trailing_rank_marker_code(ctx, s);
     s = stash_organism_label_tail(ctx, s);
     s = stash_trailing_strain_code(ctx, s);
@@ -1184,8 +1185,8 @@ static LETTER_SUBDIVISION_MARKER: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Java `RankMarkers.LETTER_SUBDIVISION` (RankMarkers.java:21): the synthetic single-token
 /// marker `StripAndStash` substitutes for informal letter-based species subdivisions, so
-/// the rank-marker machinery treats the trailing epithet as an
-/// infraspecific of the unmappable rank `Rank::Other`. Never appears in user input.
+/// the rank-marker machinery treats the trailing epithet as an infraspecific one of unknown
+/// rank, `Rank::InfraspecificName`. Never appears in user input.
 const LETTER_SUBDIVISION: &str = "infrasubdivision";
 
 /// Java `RankMarkers.matchInfraspecific(String) != null` — MINIMAL existence-only port.
@@ -1265,7 +1266,7 @@ fn is_known_infraspecific_marker(word: &str) -> bool {
 /// ("f." = forma), in which case the input is left alone for the normal rank-marker path.
 /// Any abbreviated author before the marker is left in place (dropped by the mid-name-author
 /// logic downstream — not this step's concern). Both branches spot-checked against the Java
-/// CLI oracle: "Graphis scripta L. a.b pulverulenta" comes back `rank=OTHER` (rewritten),
+/// CLI oracle: "Graphis scripta L. a.b pulverulenta" is rewritten (Java ranked it OTHER),
 /// "Graphis scripta L. f. pulverulenta" comes back `rank=FORM` (left alone).
 fn normalise_letter_subdivision_marker(_ctx: &mut ParseContext, s: String) -> String {
     if let Some(caps) = LETTER_SUBDIVISION_MARKER.captures(&s) {
@@ -1493,12 +1494,44 @@ static NAMED_STRAIN: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
+/// A name (group 1) and the physiological race of a plant pathogen (group 2), as its host cultivars
+/// tell it: `Puccinia graminis f. sp. tritici race 5`, `Fusarium oxysporum f. sp. cubense tropical
+/// race 4`, `Xanthomonas campestris pv. vesicatoria race T3`, `Bremia lactucae (race 5)`, or a stem
+/// rust's five letters, `race TTKSK`. Never an epithet, which is in lower case (`Zygorhynchus
+/// vuilleminii race agamus`).
+static PHYSIOLOGICAL_RACE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^(\p{Lu}\p{Ll}+\s+\p{Ll}[\p{Ll}\-]+(?:\s.*?\S)??)\s+(?:\((RACE)\)|(RACE))$"
+            .replace(
+                "RACE",
+                r"(?:(?:(?:sub)?tropical|physiologic(?:al)?)\s+)?race\s+(?:[A-Z]{0,4}\d[A-Za-z\d.,/\-]*|[A-Z]{1,6})(?:\s+\([A-Z][A-Za-z\d]*\))?",
+            )
+            .as_str(),
+    )
+    .unwrap()
+});
+
+/// Keeps a race as the phrase of the name it belongs to: like a strain it is no taxon the Code
+/// ranks. Its number was lost and the word "race" left unparsed, or taken for an epithet.
+fn stash_physiological_race(ctx: &mut ParseContext, s: String) -> String {
+    let Some(caps) = PHYSIOLOGICAL_RACE.captures(&s) else {
+        return s;
+    };
+    if ctx.name.phrase.is_some() || is_indet_species_marker(second_word(&caps[1])) {
+        return s;
+    }
+    let race = caps.get(2).or(caps.get(3)).unwrap().as_str();
+    ctx.name.phrase = Some(collapse_whitespace(race));
+    ctx.name.type_ = NameType::Informal;
+    caps[1].trim_end_matches(',').to_string()
+}
+
 /// A name with an infraspecific epithet and no author. Its strain is written in the phrase with the
 /// marker, as after a serovar, and the rank stays the name's: the rank STRAIN would take the place
 /// of the epithet.
 static INFRASPECIFIC_NAME: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"^(?:Candidatus\s+|Ca\.\s+)?\p{Lu}\p{Ll}+\s+\p{Ll}[\p{Ll}\-]+\s+(?:(?:subsp|ssp|var|pv|bv|biovar|f|forma)\.?\s+)?\p{Ll}{3,}$",
+        r"^(?:Candidatus\s+|Ca\.\s+)?\p{Lu}\p{Ll}+\s+\p{Ll}[\p{Ll}\-]+\s+(?:(?:subsp|ssp|var|pv|bv|biovar|f\.?\s*sp|f|forma)\.?\s+)?\p{Ll}{3,}$",
     )
     .unwrap()
 });
@@ -1573,7 +1606,7 @@ static GLUED_EPITHET_CODE: LazyLock<Regex> = LazyLock::new(|| {
 /// (#174), where the code became an author. Not a serovar, whose own step keeps what follows it
 /// (`strip_serovar_serotype`), nor a strain, which is the designation itself.
 const INFRASPECIFIC_HEAD: &str =
-    r"(?:\s+(?:subsp|ssp|var|pv|bv|biovar|f|forma)\.?\s+\p{Ll}[\p{Ll}\-]+)?";
+    r"(?:\s+(?:subsp|ssp|var|pv|bv|biovar|f\.?\s*sp|f|forma)\.?\s+\p{Ll}[\p{Ll}\-]+)?";
 
 /// Replaces Java DIGITS_ONLY (StripAndStash.java:357) as the guard on
 /// [`stash_trailing_strain_code`]. Java's `\d+` was provably unreachable there (both of its code
@@ -3259,27 +3292,29 @@ fn keep_lowest_infrageneric(ctx: &mut ParseContext, mut s: String) -> String {
     s
 }
 
-/// A genus, perhaps with a subgenus (group 1), and before the species epithet the rank of a
-/// nothospecies or a klepton (group 2).
+/// A genus, perhaps with a subgenus or a section (group 1), and before the species epithet the rank
+/// of a nothospecies, a klepton, an agamospecies or a microspecies (group 2).
 static SPECIES_RANK: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(\p{Lu}\p{Ll}+(?-u:\s+)(?:\(\p{Lu}\p{Ll}+\)(?-u:\s+))?)(nothosp|nothospecies|kl|klepton)(?:\.(?-u:\s*)|(?-u:\s+))\p{Ll}{3}")
+    Regex::new(r"^(\p{Lu}\p{Ll}+(?-u:\s+)(?:\(\p{Lu}\p{Ll}+\)(?-u:\s+)|(?:subgen|subg|sect|subsect|ser)\.(?-u:\s*)\p{Lu}\p{Ll}+(?-u:\s+))?)(nothosp|nothospecies|kl|klepton|agamosp|agamospecies|microsp|microspecies)(?:\.(?-u:\s*)|(?-u:\s+))\p{Ll}{3}")
         .unwrap()
 });
 
 /// `Mentha nothosp. smithiana` (ICN Rec. 5A.1) is `Mentha × smithiana`, and `Pelophylax kl.
 /// esculentus` the species of that name: a klepton is a zoological species-group taxon named by a
-/// binomen. The marker became the epithet and the epithet the author.
+/// binomen. The marker became the epithet and the epithet the author. So are the agamospecies and the
+/// microspecies of apomictic plants, `Taraxacum agamosp. alatum`: species as the Code knows them.
 fn strip_species_rank(ctx: &mut ParseContext, mut s: String) -> String {
     let Some(caps) = SPECIES_RANK.captures(&s) else {
         return s;
     };
     let hybrid = caps[2].starts_with("notho");
+    let klepton = caps[2].starts_with("kl");
     let marker = caps.get(2).unwrap().range();
     let end = caps.get(0).unwrap().end()
         - s[marker.end..caps.get(0).unwrap().end()]
             .trim_start_matches(['.', ' '])
             .len();
-    if !hybrid && ctx.name.code.is_none() {
+    if klepton && ctx.name.code.is_none() {
         ctx.name.code = Some(NomCode::Zoological);
     }
     s.replace_range(marker.start..end, if hybrid { "× " } else { "" });
@@ -5073,12 +5108,11 @@ static EQUALS_BRACKET: LazyLock<Regex> =
 
 // ---- Shared helper: normaliseNomNote (used by steps 29 and 30) ----
 
-/// Java ET_WORD (StripAndStash.java:290): `\bet\b`, no flags. Whole-wrap (has `\b`, no
-/// `\p{...}`, no unescaped wildcard).
-static ET_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u:\bet\b)").unwrap());
-
-/// Java AND_WORD (StripAndStash.java:291): `\band\b`, no flags. Whole-wrap.
-static AND_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u:\band\b)").unwrap());
+/// The "and" of a note in all its spellings, and the first letter after it (group 1). Java
+/// (ET_WORD, AND_WORD and SPACE_AROUND_AMP, StripAndStash.java:290-294) made each an "&".
+static NOTE_AND: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?-u:\s*)(?:&|(?-u:\b)(?:et|and)(?-u:\b))(?-u:\s*)(\p{Ll})?").unwrap()
+});
 
 /// Java SPACE_AROUND_DOT (StripAndStash.java:292): `\s*\.\s*`, no flags. Whole-wrap (the
 /// `\.` is an escaped literal, not an unescaped wildcard).
@@ -5093,9 +5127,6 @@ static SPACE_AROUND_DOT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u:\s
 static DOT_BEFORE_ALNUM: LazyLock<FancyRegex> =
     LazyLock::new(|| FancyRegex::new(r"\.(?=[\p{L}(\[]|(?<!\d\.)\d)").unwrap());
 
-/// Java SPACE_AROUND_AMP (StripAndStash.java:294): `\s*&\s*`, no flags. Whole-wrap.
-static SPACE_AROUND_AMP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u:\s*&\s*)").unwrap());
-
 /// Java `FULL_WORD_NOM_NOTES` (StripAndStash.java:406-407): `Set.of("correct", "error")`, and "forma nova"
 /// — suffix words that are complete English/Latin forms; a nomenclatural note ending in
 /// one of these (lower-cased) does NOT get a trailing dot appended.
@@ -5107,19 +5138,22 @@ static ARTICLE_CITED: LazyLock<Regex> =
 
 /// Java `StripAndStash.normaliseNomNote` (StripAndStash.java:373-402). Canonical form for
 /// nomenclatural notes, shared by `strip_bracketed_nom_note` (step 29) and
-/// `strip_nom_note` (step 30): collapse whitespace, normalise "et"/"and" connectives to
-/// "&", ensure a single space follows every interior period, add spaces around a bare
-/// "&". Abbreviated notes ("nom. nud.", "Spec nov") get a closing dot if missing;
+/// `strip_nom_note` (step 30): collapse whitespace, write the connective between two words of the
+/// note in Latin as they are, "nom. et typ. cons." (Java: "&"), and that between two authors or
+/// articles as "&", ensure a single space follows every interior period. Abbreviated notes ("nom. nud.", "Spec nov") get a closing dot if missing;
 /// spelled-out "nomen …" forms have any trailing dot(s) stripped instead (sentence
 /// punctuation, not part of the abbreviation); a note ending in a complete word
 /// (`FULL_WORD_NOM_NOTES`) is left without an added dot either way.
 fn normalise_nom_note(raw: &str) -> String {
     let mut s = collapse_whitespace(raw).replace("., ined", ". ined");
-    let et_replaced = ET_WORD.replace_all(&s, "&");
-    s = AND_WORD.replace_all(&et_replaced, "&").into_owned();
     s = SPACE_AROUND_DOT.replace_all(&s, ".").into_owned();
     s = fancy_replace_all(&DOT_BEFORE_ALNUM, &s, |_| ". ".to_string());
-    s = SPACE_AROUND_AMP.replace_all(&s, " & ").into_owned();
+    s = NOTE_AND
+        .replace_all(&s, |caps: &regex::Captures| match caps.get(1) {
+            Some(word) => format!(" et {}", word.as_str()),
+            None => " & ".to_string(),
+        })
+        .into_owned();
     s = java_trim(&MULTI_SPACE.replace_all(&s, " ")).to_string();
     if s.len() >= 5 && s.as_bytes()[..5].eq_ignore_ascii_case(b"nomen") {
         while s.ends_with('.') {
@@ -5395,19 +5429,20 @@ fn strip_bracketed_nom_note(ctx: &mut ParseContext, s: String) -> String {
 /// lower-case word behind it is a surname: "Fisher & Orth, 1978" (#222), while "Orth. var." is a
 /// note. Rust-only as well: "ined." after a comma and the year right after
 /// the note, "W.J. Kress, sp. nov., ined. 2013", where "sp." became an author (#220). And a comma
-/// between the note and the authors, "Heptapterus carmelitanorum sp. nov., Azevedo-Santos, Deprá".
+/// between the note and the authors, "Heptapterus carmelitanorum sp. nov., Azevedo-Santos, Deprá",
+/// or a basionym author, "Aus bus comb. nov. (Smith) Jones", where "comb" became an epithet.
 static NOM_NOTE: LazyLock<FancyRegex> = LazyLock::new(|| {
     FancyRegex::new(concat!(
         r"(?:\s+|(?<=,))(",
         r"(?i:nomen\s+(?:nudum|novum|dubium|oblitum|illegitimum|invalidum|conservandum|rejiciendum|protectum|inquirendum)\b\.?)",
         r"|(?!(?:Orth|Comb|Nom)(?![.\p{L}]|\s+[a-z]))(?i:nom|comb|orth|nomen)\b\.?(?:(?!\s+(?:in\s+\p{Lu}|(?:non|nec|sensu|sec|fide|emend|ex|for|of|vs|pro(?!\s+(?:parte|p)\b|\s*$))\b))[\s.&]*[a-z][a-z.]*)*+",
         r"(?:\s+(?:pro|for|of|vs\.?)\s+(?!parte\b)\p{Lu}.*|,?\s*\(?(?:IC[BZ]?N\s+)?(?i:arts?\.|arts)\s*\d[\d.]*(?:\([a-z0-9]\))?(?:\s*(?:,|&|et|and)\s*\d[\d.]*)*\)?)?",
-        r"|(?i:sp|spec|gen|fam|var|form)\b\.?\s*(?i:nov)\b\.?(?:,?\s+ined\b\.?)?(?:\s+(?i:sp|spec|gen|fam|var|form)\b\.?\s*(?i:nov)\b\.?(?:,?\s+ined\b\.?)?)*",
+        r"|(?:(?i:gen|fam|sp|subsp|ssp)\b\.?\s*(?:et|and|&)\s*)?(?i:sp|spec|gen|fam|var|form)\b\.?\s*(?i:nov)\b\.?(?:,?\s+ined\b\.?)?(?:\s+(?i:sp|spec|gen|fam|var|form)\b\.?\s*(?i:nov)\b\.?(?:,?\s+ined\b\.?)?)*",
         r"|(?i:nov)\b\.?\s+(?i:sp|spec|gen|fam|var|form)\b\.?",
         r"|(?:sp|gen|subsp|ssp)\.\s*n\b\.?|n\.\s*(?:sp|gen|subsp|ssp)\b\.?|nsp\b\.?",
         r"|stat\.\s*(?:(?:et|&)\s+comb\.\s*)?(?:nov|rev)\b\.?",
         r"|(?:in\s+obs\b\.?,?\s*)?pro\s+syn\b\.?",
-        r")\s*(?=$|,?\s*\d{4}\b|,\s*non(?:n\.?)?\b|,\s*nec\b|,\s*emend\b|,\s*sensu\b|,\s*auctt?\b|,\s*fide\b|\s+(?:non|nec|sensu|sec|fide|emend|ex)\b|\s+\[|\s+in\s+\p{Lu}|\s+\(.*\)\s*\.?\s*$|,?\s+\p{Lu})",
+        r")\s*(?=$|,?\s*\d{4}\b|,\s*non(?:n\.?)?\b|,\s*nec\b|,\s*emend\b|,\s*sensu\b|,\s*auctt?\b|,\s*fide\b|\s+(?:non|nec|sensu|sec|fide|emend|ex)\b|\s+\[|\s+in\s+\p{Lu}|\s+\(.*\)\s*\.?\s*$|\s+\([^()]*\p{Lu}[^()]*\)\s*(?:\p{Ll}{1,3}\s+){0,2}\p{Lu}|,?\s+\p{Lu})",
     ))
     .unwrap()
 });
@@ -5457,6 +5492,17 @@ fn is_author_of_note(before: &str, after: &str) -> bool {
     after.starts_with(char::is_uppercase) && ENDS_IN_AUTHOR_YEAR.is_match(before)
 }
 
+/// Are there authors `before` a nomenclatural note and a full authorship, basionym and all, `after` it?
+fn cites_authors_again(before: &str, after: &str) -> bool {
+    let after = java_trim(after);
+    after.starts_with('(')
+        && !after.trim_end_matches('.').ends_with(')')
+        && java_trim(before)
+            .rsplit(char::is_whitespace)
+            .next()
+            .is_some_and(|w| w.contains(char::is_uppercase) || w.ends_with([')', '.']))
+}
+
 /// Java `StripAndStash.stripNomNote` (StripAndStash.java:1152-1195). The general
 /// nom/comb/orth/nomen/sp.nov./pro-syn. keyword tail — the LAST-resort, most general
 /// nomenclatural-note anchor (everything more specific was already peeled off by earlier
@@ -5495,6 +5541,11 @@ fn strip_nom_note(ctx: &mut ParseContext, s: String) -> String {
         .next()
         .is_some_and(|w| w.starts_with(char::is_lowercase));
     if comma_capital && !after_epithet {
+        return s;
+    }
+    // so does a basionym's bracket: "Aus bus comb. nov. (Smith) Jones", but "Aus bus Smith comb. nov.
+    // (Smith) Jones" cites the authors twice
+    if cites_authors_again(&s[..match_start], &s[match_end..]) {
         return s;
     }
     // A "sp. n." / "n. sp." before a specimen code, or after a bare genus with anything behind it,
@@ -9168,22 +9219,7 @@ pub(crate) fn strip_authorship_markers(authorship: &str, name: &mut ParsedName) 
     // 1878").
     s = unwrap_keyword_only_bracket(&s);
     s = move_homonym_note_behind_year(&s);
-    loop {
-        let caps = match BRACKETED_TAX_NOTE.captures(&s) {
-            Some(c) => c,
-            None => match PAREN_TAX_NOTE.captures(&s) {
-                Some(c) => c,
-                None => break,
-            },
-        };
-        let collapsed = WHITESPACE.replace_all(java_trim(caps.get(1).unwrap().as_str()), " ");
-        tail_notes.push(normalise_leading_auct(&collapsed));
-        s = java_trim(&s[..caps.get(0).unwrap().start()]).to_string();
-        while s.ends_with(',') {
-            s.pop();
-            s = java_trim(&s).to_string();
-        }
-    }
+    s = peel_bracketed_tax_notes(s, &mut tail_notes);
 
     // A leading parenthesised homonym citation "(non/nec/not ...)" followed by more text makes
     // the whole authorship a misapplied/taxonomic note rather than a basionym — capture it
@@ -9254,7 +9290,10 @@ pub(crate) fn strip_authorship_markers(authorship: &str, name: &mut ParsedName) 
         if !raw.is_empty() && is_author_of_note(&before, after) {
             name.add_nomenclatural_note(&format!("{} {after}", normalise_nom_note(&raw)));
             s = before.trim_end_matches(',').to_string();
-        } else if !raw.is_empty() && (authors_after_comma.is_none() || before.is_empty()) {
+        } else if !raw.is_empty()
+            && (authors_after_comma.is_none() || before.is_empty())
+            && !cites_authors_again(&before, after)
+        {
             let norm = normalise_nom_note(&raw);
             name.add_nomenclatural_note(&norm);
             let after = authors_after_comma.unwrap_or(after).to_string();
@@ -9275,12 +9314,18 @@ pub(crate) fn strip_authorship_markers(authorship: &str, name: &mut ParsedName) 
     }
 
     s = strip_not_validly_published_note(&s, name);
+    // a bracketed note stood before the nomenclatural one: "Mill. [non L.] nom. nud."
+    s = peel_bracketed_tax_notes(s, &mut tail_notes);
 
     // Strip taxonomic-note tails (sensu, emend., auct., etc.) from the auxiliary
     // authorship string — same patterns `run()`'s `strip_tax_note` applies to the main
     // working string. Matched against a space-padded copy (same reasoning as NOM_NOTE
     // above).
     // Another note may stand in front of the one cut off: "s.l., incl. bubalinus".
+    if let Some((authorship, note)) = super::preflight::cut_incertae_sedis(&s) {
+        tail_notes.push(note);
+        s = authorship.to_string();
+    }
     let mut found = Vec::new();
     loop {
         let padded_tax = format!(" {}", lift_bracketed_notes(&s));
@@ -9320,6 +9365,24 @@ pub(crate) fn strip_authorship_markers(authorship: &str, name: &mut ParsedName) 
         });
     }
     java_trim(&s).to_string()
+}
+
+/// Cuts the bracketed taxonomic notes off the end of an authorship and adds them to `notes`, the
+/// last one first.
+fn peel_bracketed_tax_notes(mut s: String, notes: &mut Vec<String>) -> String {
+    while let Some(caps) = BRACKETED_TAX_NOTE
+        .captures(&s)
+        .or_else(|| PAREN_TAX_NOTE.captures(&s))
+    {
+        let collapsed = WHITESPACE.replace_all(java_trim(caps.get(1).unwrap().as_str()), " ");
+        notes.push(normalise_leading_auct(&collapsed));
+        s = java_trim(&s[..caps.get(0).unwrap().start()]).to_string();
+        while s.ends_with(',') {
+            s.pop();
+            s = java_trim(&s).to_string();
+        }
+    }
+    s
 }
 
 /// Lower-case "auctorum" and "not" are real epithets too (`Lobotes auctorum Günther, 1859`,
@@ -10686,11 +10749,19 @@ mod tests {
     }
 
     #[test]
-    fn normalise_nom_note_normalises_et_and_and_to_ampersand() {
-        assert_eq!(
-            normalise_nom_note("nom. cons. et typ. cons"),
-            "nom. cons. & typ. cons."
-        );
+    fn normalise_nom_note_writes_its_and_in_latin() {
+        for and in ["et", "&", "and"] {
+            assert_eq!(
+                normalise_nom_note(&format!("nom. {and} typ. cons")),
+                "nom. et typ. cons."
+            );
+            // but not between authors
+            assert_eq!(
+                normalise_nom_note(&format!("nom. nov. pro Aus cus Smith {and} Jones")),
+                "nom. nov. pro Aus cus Smith & Jones."
+            );
+        }
+        assert_eq!(normalise_nom_note("nom.&typ. cons."), "nom. et typ. cons.");
     }
 
     // ---- Step 29: stripBracketedNomNote ----
