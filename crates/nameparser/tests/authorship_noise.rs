@@ -221,8 +221,7 @@ fn nomen_nudum_in_brackets_is_the_nomenclatural_note() {
         .comb_authors(Some("1826"), &["Schlegel"])
         .nom_note("nomen nudum")
         .nothing_else();
-    // spelled out, "illegitimum" is zoologists' usage (botanists write "nom. illeg."): no botanical
-    // vote against the year's zoological one
+    // spelled out, "illegitimum" is zoologists' usage (botanists write "nom. illeg."): no code
     assert_name_auth("Testudo macropus", "Walbaun, 1782 (nomen illegitimum)")
         .species("Testudo", "macropus")
         .comb_authors(Some("1782"), &["Walbaun"])

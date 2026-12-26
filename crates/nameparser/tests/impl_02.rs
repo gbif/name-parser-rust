@@ -32,8 +32,7 @@ fn rechf() {
 
 /// The "f." / "fil." / "filius" suffix is the regulated botanical convention for the
 /// son of a same-named author, but it does also appear in older zoological literature
-/// to distinguish father and son authorities. Those zoological cases always carry a
-/// year, so the year-on-author-span signal correctly classifies them as ZOOLOGICAL.
+/// to distinguish father and son authorities: it tells no code, and neither does the year (#60).
 #[test]
 fn filius_zoological() {
     assert_name("Lacerta agilis Linnaeus f., 1789")

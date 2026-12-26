@@ -818,7 +818,7 @@ fn infraspecific_indeterminate_stays_parsed() {
 }
 
 #[test]
-fn binomial_with_a_trailing_annotation_currently_stays_parsed() {
+fn a_phytoplasma_named_after_its_host_species_is_no_name() {
     // "Persea americana phytoplasma" is a phytoplasma named after its host plant (a complete
     // binomial): no anchor, OTHER like the "Genus sp. phytoplasma" cases above.
     assert_unparsable("Persea americana phytoplasma", NameType::Other);

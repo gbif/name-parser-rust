@@ -522,8 +522,7 @@ fn epithets_starting_with_authors_prefixes_de_di_la_von_etc() {
 fn authorship_missing_one_parenthesis() {
     // group: Authorship missing one parenthesis. A bare unmatched closing or
     // opening paren around an authorship-with-year is tolerated — the paren is
-    // ignored and the inner authorship parses as a regular zoological
-    // combination. Year-bearing trinomial → ZOOLOGICAL → SUBSPECIES.
+    // ignored and the inner authorship parses as a regular one.
     assert_name("Ocydromus dalmatinus dalmatinus Dejean, 1831)")
         .infra_species(
             "Ocydromus",

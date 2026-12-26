@@ -198,7 +198,7 @@ fn todo_names() {
         .warning(&[warnings::UNLIKELY_YEAR])
         .nothing_else();
 
-    // "0000" is no year, so it casts no zoological vote
+    // "0000" is no year
     assert_name("Lepidanthrax coquilletti Evenhuis and Hall, 0000")
         .species("Lepidanthrax", "coquilletti")
         .comb_authors(None, &["Evenhuis", "Hall"])
@@ -818,8 +818,7 @@ fn trailing_sp_marker() {
 
 /// "Genus (Word)" alone is a subgenus, not a monomial + parenthesised basionym author (see
 /// `genus_basionym_versus_subgenus` for when a genus does carry one). A genuine species
-/// recombination keeps its parenthesised basionym and votes ZOOLOGICAL, with or without a year.
-/// (A5)
+/// recombination keeps its parenthesised basionym, with or without a year. (A5)
 #[test]
 fn parenthesised_subgenus_not_basionym() {
     assert_name("Arrhoges (Antarctohoges)")

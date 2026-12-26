@@ -719,7 +719,7 @@ fn test_nomenclatural_notes_pattern() {
         .monomial_rank("Stebbinsoseris", Rank::Genus)
         .manuscript()
         .nothing_else();
-    // 1199 is a page or typo: no year that could vote for the zoological code
+    // 1199 is a page or typo: no year
     assert_nom_note("var. nov.", "Euphorbia rossiana var. nov. Steinmann, 1199")
         .species("Euphorbia", "rossiana")
         .comb_authors(None, &["Steinmann"])
