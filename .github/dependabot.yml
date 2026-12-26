@@ -2,7 +2,7 @@
 #
 # Keeps dependencies current across this repo's three build ecosystems.
 #
-#   * cargo          -> the Rust workspace (root Cargo.toml: core + CLI + ffi + py crates).
+#   * cargo          -> the Rust workspace (root Cargo.toml and Cargo.lock: core + CLI + ffi + py crates).
 #   * github-actions -> the pinned actions in .github/workflows/*.yml.
 #   * maven          -> the standalone Java FFM binding (bindings/java) and its JMH module.
 #

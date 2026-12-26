@@ -130,12 +130,12 @@ pieces, each load-bearing:
 - **`LICENSE.note`** — the licence inventory CRAN requires for bundled sources. Generated from
   `cargo metadata` by `rextendr::write_license_note()`, so it cannot drift from what was actually
   vendored. It is regenerated on every packaging run and the repo copy refreshed.
-- **`bindings/r/src/rust/Cargo.lock` — the one `Cargo.lock` this repo tracks**, kept alive by an
-  explicit negation in the root `.gitignore` (which otherwise matches `Cargo.lock` at any depth).
-  The packaging script ships it as-is rather than regenerating it, so CRAN compiles the dependency
-  versions the test suite ran against. Untracking it, or letting `scripts/bump-version.sh` leave it
-  stale after a version bump, silently breaks that guarantee — the script therefore re-locks it
-  (`cargo update --workspace`, which touches only the two path members).
+- **`bindings/r/src/rust/Cargo.lock`**, tracked beside the workspace's own `Cargo.lock` in the root,
+  as the R crate is a workspace of its own. The packaging script ships it as-is rather than
+  regenerating it, so CRAN compiles the dependency versions the test suite ran against. Untracking it,
+  or letting `scripts/bump-version.sh` leave it stale after a version bump, silently breaks that
+  guarantee — the script therefore re-locks it (`cargo update --workspace`, which touches only the
+  two path members).
 
 `bindings/r/cran-comments.md` holds the submission notes: test environments, the expected NOTEs
 (new submission; installed size), and the offline-build/licensing story CRAN's Rust policy asks for.

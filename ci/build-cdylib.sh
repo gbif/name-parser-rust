@@ -46,7 +46,7 @@ fi
 cargo --version
 
 # ---- host build: for the Java tests (-Dnameparser.ffi.lib -> target/release) and always staged ----
-cargo build --release -p nameparser-ffi
+cargo build --locked --release -p nameparser-ffi
 HOST_TRIPLE="$(rustc -vV | awk '/^host:/{print $2}')"
 
 # ---- zig + cargo-zigbuild for cross-compilation (best-effort; host-only if unavailable) ----
@@ -101,7 +101,7 @@ if [ "$HAVE_ZIG" = 1 ]; then
   rustup target add "${cross[@]}" >/dev/null 2>&1 || true
   echo "[build-cdylib] cross-building ${cross[*]}…"
   # --keep-going: one platform that fails must not take the others down with it
-  cargo zigbuild --release --keep-going -p nameparser-ffi "${cross[@]/#/--target=}" \
+  cargo zigbuild --locked --release --keep-going -p nameparser-ffi "${cross[@]/#/--target=}" \
     || echo "[build-cdylib] WARN: not every platform was built, see above"
 fi
 

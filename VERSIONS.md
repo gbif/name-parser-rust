@@ -21,6 +21,15 @@ model they implement is the Java `org.gbif:name-parser-api`, versioned on its ow
 - Unpublished names (`in prep.`, `unpubl.`, `in press`) are manuscript names.
 - HTML tags and the dagger are taken off before a name is classified: `†Allosaurus indet.` was a
   placeholder.
+- The race of a plant pathogen is the phrase of the name (`Puccinia graminis f. sp. tritici race 5`).
+- An infraspecific name of unknown rank is INFRASPECIFIC_NAME throughout, also a letter-marked one
+  (`Phormidium corium y. inaequale`), which was OTHER. `Taraxacum agamosp. alatum` is a plain species.
+- Nomenclatural notes keep their Latin (`nom. et typ. cons.`, not `nom. & typ. cons.`), and are read
+  before a basionym author too: `Aus bus comb. nov. (Smith) Jones`. `Aus bus Jones, 1900 incertae
+  sedis` is a name with a taxonomic note.
+- R: the Windows package no longer crashes when built with Rust 1.101.
+- `Cargo.lock` is tracked, so that every build has the dependencies the tests ran with. The module
+  `regexes`, which the engine never used, is no longer public.
 - `Xestia c nigrum` is *c-nigrum*, while in `Corvus c. cornix L.` the letter is the species.
 - The name repeated in front of its separate authorship is dropped (`Xylopia phloiodora` + `Xylopia
   phloiodora Mildbr.`), and so is a classification behind the name, with a warning (`Physa turrita

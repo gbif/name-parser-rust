@@ -50,11 +50,12 @@ jobs:
       - name: cargo fmt --check
         run: cargo fmt --all --check
       # clippy/test skip nameparser-py (libpython linking) — the `python` job covers that crate.
+      # --locked: fails if a manifest changed and the tracked Cargo.lock did not follow.
       - name: cargo clippy
-        run: cargo clippy --workspace --exclude nameparser-py --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --exclude nameparser-py --all-targets -- -D warnings
 
   # ---- Rust: the test suite across the three tier-1 OSes. ----
-  # This includes crates/nameparser/tests/parse_golden.rs — the 8,017-name golden corpus that IS
+  # This includes crates/nameparser/tests/parse_golden.rs — the 4,302-name golden corpus that IS
   # the self-contained Java-parity gate (no sibling Java checkout needed; testdata is committed),
   # plus the ported NameParserImplTest / NameParserGnaTest suites and the FFI struct-ABI tests.
   rust-test:

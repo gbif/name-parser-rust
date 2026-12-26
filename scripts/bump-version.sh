@@ -8,6 +8,7 @@
 #
 # Sets:
 #   Cargo [workspace.package] version     -> 0.2.0          (core / CLI / ffi / py-crate inherit it)
+#   Cargo.lock                            -> re-locked   (tracked; what every release is built from)
 #   crates/nameparser-py/pyproject.toml   -> 0.2.0          (PyPI wheel)
 #   bindings/r/DESCRIPTION                -> 0.2.0          (CRAN)
 #   bindings/r/src/rust/Cargo.toml        -> 0.2.0          (the R binding crate, kept == DESCRIPTION)
@@ -39,6 +40,10 @@ echo "Setting all artifacts to version: $VERSION"
 # 1. Cargo workspace version -- the only `version = "..."` at column 0 in the root manifest;
 #    every crate inherits it via `version.workspace = true`.
 perl -i -pe 's/^version = "[^"]*"/version = "'"$VERSION"'"/' Cargo.toml
+#    The tracked Cargo.lock holds the members' versions too; CI and ci/build-cdylib.sh run `--locked`.
+#    `--workspace` re-locks ONLY those members, leaving every registry dependency pinned where the
+#    test suite found it; a bare `cargo update` would silently pull newer ones.
+cargo update --workspace --quiet
 
 # 2. Python wheel -- the [project] `version` (the only top-level `version = "..."`).
 perl -i -pe 's/^version = "[^"]*"/version = "'"$VERSION"'"/' crates/nameparser-py/pyproject.toml
@@ -48,11 +53,9 @@ perl -i -pe 's/^version = "[^"]*"/version = "'"$VERSION"'"/' crates/nameparser-p
 #    inherit the workspace version; it is the only crate in the repo carrying a literal version.)
 perl -i -pe 's/^Version: .*/Version: '"$VERSION"'/' bindings/r/DESCRIPTION
 perl -i -pe 's/^version = "[^"]*"/version = "'"$VERSION"'"/' bindings/r/src/rust/Cargo.toml
-#    That crate's Cargo.lock is tracked (the one in this repo -- see .gitignore) because
-#    scripts/build-r-tarball.sh ships it to CRAN rather than regenerating it. Re-record the two
-#    path members' versions in it, or `cargo vendor --locked` -- and so the CRAN build -- fails.
-#    `--workspace` re-locks ONLY those members, leaving every registry dependency pinned where the
-#    test suite found it; a bare `cargo update` would silently pull newer ones.
+#    That crate has its own tracked Cargo.lock, which scripts/build-r-tarball.sh ships to CRAN rather
+#    than regenerating it. Re-record the two path members' versions in it, or `cargo vendor
+#    --locked` -- and so the CRAN build -- fails.
 cargo update --manifest-path bindings/r/src/rust/Cargo.toml --workspace --quiet
 
 # 4. Java binding + its JMH module's dependency on it -> X-SNAPSHOT (Maven dev-version convention).
