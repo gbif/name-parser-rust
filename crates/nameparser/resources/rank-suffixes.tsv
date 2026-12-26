@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: Apache-2.0
+# The rank the ending of a suprageneric name tells under a nomenclatural code: code, suffix, rank.
+# An ending stands before any shorter one it ends in; the first match counts. No ending that many
+# genera share: -ia, -aria, -acea and -ina made a class of Escherichia and an infraorder of Fragaria.
+#
+# Not read by the engine. It is what keeps two tables aligned:
+#   rank_utils::suffices_rank_map in crates/nameparser/src/model/enums.rs (a unit test there)
+#   RankUtils.SUFFICES_RANK_MAP in org.gbif:name-parser-api (RankSuffixTest of the Java binding)
+BACTERIAL	oideae	SUBFAMILY
+BACTERIAL	aceae	FAMILY
+BACTERIAL	ineae	SUBORDER
+BACTERIAL	ales	ORDER
+BACTERIAL	idae	SUBCLASS
+BACTERIAL	inae	SUBTRIBE
+BACTERIAL	eae	TRIBE
+BOTANICAL	mycetidae	SUBCLASS
+BOTANICAL	phycidae	SUBCLASS
+BOTANICAL	mycotina	SUBPHYLUM
+BOTANICAL	phytina	SUBPHYLUM
+BOTANICAL	mycetes	CLASS
+BOTANICAL	phyceae	CLASS
+BOTANICAL	mycota	PHYLUM
+BOTANICAL	opsida	CLASS
+BOTANICAL	oideae	SUBFAMILY
+BOTANICAL	phyta	PHYLUM
+BOTANICAL	ineae	SUBORDER
+BOTANICAL	aceae	FAMILY
+BOTANICAL	idae	SUBCLASS
+BOTANICAL	anae	SUPERORDER
+BOTANICAL	ales	ORDER
+BOTANICAL	inae	SUBTRIBE
+BOTANICAL	eae	TRIBE
+VIRUS	viricetidae	SUBCLASS
+VIRUS	viricotina	SUBPHYLUM
+VIRUS	viricetes	CLASS
+VIRUS	viricota	PHYLUM
+VIRUS	virineae	SUBORDER
+VIRUS	virites	SUBKINGDOM
+VIRUS	virales	ORDER
+VIRUS	viridae	FAMILY
+VIRUS	virinae	SUBFAMILY
+VIRUS	viriae	KINGDOM
+VIRUS	viria	REALM
+VIRUS	vira	SUBREALM
+ZOOLOGICAL	oidea	SUPERFAMILY
+ZOOLOGICAL	oidae	EPIFAMILY
+ZOOLOGICAL	idae	FAMILY
+ZOOLOGICAL	inae	SUBFAMILY
+ZOOLOGICAL	ini	TRIBE
