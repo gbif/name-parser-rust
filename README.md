@@ -77,7 +77,7 @@ Full command + flag reference: [`crates/nameparser-cli/README.md`](crates/namepa
 
 ```bash
 cargo build --release            # workspace: core + CLI + ffi cdylib
-cargo test --workspace           # core tests incl. corpus golden-diff parity gates
+cargo test --workspace --exclude nameparser-py # core tests incl. corpus golden-diff parity gates
 
 # Java binding (needs JDK 22+, where java.lang.foreign is stable):
 cargo build -p nameparser-ffi --release
