@@ -5,6 +5,27 @@ crate `gbif-name-parser`, the CLI, the Python and R packages and the Java `name-
 model they implement is the Java `org.gbif:name-parser-api`, versioned on its own (see its
 [VERSIONS.md](https://github.com/gbif/name-parser/blob/dev/VERSIONS.md)).
 
+## Unreleased
+
+- About twice as fast: a pattern is searched for only if the name has the characters every match of it
+  must have, and compiled only then. A single name on the command line takes a third of the time.
+- A genus given with a code but no rank gets no rank for its ending any more: *Escherichia* was a
+  class, *Fragaria* an infraorder. A class in -ia or a subtribe in -ina needs its rank given.
+- Authorship: initials, particles and generations (`P.L. & H.M. Crouan`, `van't Hart`, `Hook. f.`), teams
+  before the title of a work, ex citations with two years (`Vaucher 1803 ex Bornet & Flahault 1888`
+  has the year 1888), imprint years in quotes or square brackets.
+- Ranks written out or in capitals (`Rosa section Caninae`, `tribe Poeae`), notes on a new rank or
+  status (`stat. nov.`, `subsp. nov.`), lists of notes, `conf.` and `cfr.`, `s.s.`
+- All that follows `str.` or `strain` is the strain, with its number, and the epithet before it stays.
+- Cultivars with a note, a Group or a bracketed author next to them.
+- Unpublished names (`in prep.`, `unpubl.`, `in press`) are manuscript names.
+- HTML tags and the dagger are taken off before a name is classified: `†Allosaurus indet.` was a
+  placeholder.
+- `Xestia c nigrum` is *c-nigrum*, while in `Corvus c. cornix L.` the letter is the species.
+- `gbif:12345`, LSIDs and URLs are identifiers. `sp. nov.` alone is a placeholder.
+- A rendered name shows the qualifier of a uninomial (`cf. Craticula`), and no `cv.` before the
+  epithet of a subspecies (`Gallus gallus domesticus 'Leghorn'`).
+
 ## 0.5.1 (2026-11-27, api 6.0.2)
 
 - A GTDB name (`Desulfobacterota_B`) is INFORMAL, anchored on the taxon it was split from (#244).

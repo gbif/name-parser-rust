@@ -159,6 +159,9 @@ in the jar and extract-and-loaded (the netty / sqlite-jdbc pattern).
 - Inline flags `(?i)`, `(?i:…)`, `(?-i:…)` and Unicode classes `\p{Lu}`/`\p{Ll}` are
   supported by both crates. Java↔Rust Unicode edge differences (`\b`, specific case-folds)
   are caught by the golden corpus.
+- Every pattern goes through `src/rx.rs`, which derives from its syntax tree what a match must contain
+  and rules most patterns out by that before a search. The derivation is checked against the engines
+  in the unit tests; write patterns as `crate::rx::Regex`, not `regex::Regex`.
 
 ### 6.5 Bindings — CLI / Python / R
 
