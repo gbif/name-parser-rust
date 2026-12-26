@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Shapes of real names in GBIF checklists and occurrence data, found by comparing two versions of the
-//! engine on 1.6 million distinct verbatim names.
+//! Shapes of real names in GBIF occurrence data, found by comparing two versions of the engine on the
+//! 1.6 million distinct verbatim names of 250 random files of the snapshot of 2026-12-01.
 
 mod common;
 use common::*;
