@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! NameFormatter golden harness — regression-checks the Rust [`ParsedName`] formatter
 //! (`src/format.rs`, the port of Java `org.gbif.nameparser.util.NameFormatter`) over the
-//! ~8017-name benchmark corpus.
+//! 4,302-name benchmark corpus.
 //!
 //! The snapshot `testdata/golden/expected-format.tsv` has one row per corpus line — the FIVE public
 //! `NameFormatter` renderings of the parse of each input:
@@ -77,21 +77,23 @@ fn esc(s: &str) -> String {
 
 /// Regenerate `testdata/golden/expected-format.tsv` from the CURRENT Rust formatter output — the
 /// re-base workflow (this golden is a Rust regression SNAPSHOT, not a live Java oracle; the Java
-/// `NameParserImpl`/`FormatOracle` are gone). Reuses the existing row set (the corpus inputs in
-/// column 0) and rewrites the `ok` + 5 rendering columns. Run with:
+/// `NameParserImpl`/`FormatOracle` are gone). One row per name of `testdata/benchmark-data.txt`. Run with:
 /// `cargo test -p gbif-name-parser --test format_golden regenerate -- --ignored`; then REVIEW the
 /// git diff (it is the intentional-change log) before committing.
 #[test]
 #[ignore = "regeneration utility — rewrites the golden snapshot; run manually then review the diff"]
 fn regenerate() {
-    let data =
-        std::fs::read_to_string(GOLDEN_PATH).expect("existing golden to reuse its input rows");
-    let mut out = String::with_capacity(data.len());
+    let corpus = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../testdata/benchmark-data.txt"
+    );
+    let data = std::fs::read_to_string(corpus).expect("the benchmark corpus");
+    let mut out = String::with_capacity(4 * data.len());
     for line in data.lines() {
-        if line.is_empty() {
+        let input = line.split('\t').next().unwrap_or("").trim().to_string();
+        if input.is_empty() || input.starts_with('#') {
             continue;
         }
-        let input = unescape(line.split('\t').next().unwrap_or(""));
         let (ok, cells): (bool, [String; 5]) =
             match nameparser::parse_name(&input, None, None, None) {
                 Ok(pn) => (

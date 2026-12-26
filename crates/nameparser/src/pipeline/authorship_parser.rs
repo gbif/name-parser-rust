@@ -189,6 +189,15 @@ impl Default for AuthState {
 /// Java `AuthorshipParser.parse(List<Token> tokens, int from)` (`AuthorshipParser.java:48-109`).
 /// See the module doc comment for the phase A/B/C walkthrough.
 pub(crate) fn parse(tokens: &[Token], from: usize) -> AuthState {
+    // no hybrid sign stands in an authorship: a lone "X" is an initial ("Zhang Y & Li X")
+    let is_x = |t: &Token| t.kind == TokenKind::HybridMark && t.text == "X";
+    if tokens[from.min(tokens.len())..].iter().any(is_x) {
+        let mut tokens = tokens.to_vec();
+        for t in tokens[from..].iter_mut().filter(|t| is_x(t)) {
+            t.kind = TokenKind::Word;
+        }
+        return parse(&tokens, from);
+    }
     let mut s = AuthState::default();
     let mut i = from;
     let n = tokens.len();
@@ -535,7 +544,8 @@ fn unclosed_basionym(tokens: &[Token], open: usize) -> Option<(usize, usize)> {
     };
     (from..tokens.len()).find_map(|k| {
         let t = &tokens[k];
-        if is_year(t) && k > from && surname_at(k + 1) {
+        // or nothing at all, the end of the string lost: "(Malloch, 1920"
+        if is_year(t) && k > from && (k + 1 == tokens.len() || surname_at(k + 1)) {
             return Some((from, k + 1));
         }
         let filius = t.kind == TokenKind::Word
@@ -715,6 +725,15 @@ fn parse_authors(tokens: &[Token], from: usize, to: usize, into: &mut Authorship
                 year.push('?');
                 i += 1;
             }
+            // "[1900a]": the letter that tells apart works of one year stays part of it
+            if in_brackets_initial
+                && is_glued_year_letter(tokens, i, to)
+                && i + 1 < to
+                && tokens[i + 1].kind == TokenKind::CloseBracket
+            {
+                year.push_str(&tokens[i].text);
+                i += 1;
+            }
             // Confirm we're still inside the brackets (close-bracket follows the year).
             let in_brackets =
                 in_brackets_initial && i < to && tokens[i].kind == TokenKind::CloseBracket;
@@ -752,17 +771,16 @@ fn parse_authors(tokens: &[Token], from: usize, to: usize, into: &mut Authorship
                 }
             }
             // A single letter glued to the year tells apart works of the same author(s) in the
-            // same year ("Browne, 1961a") and stays part of it; spaced ("1935 h") or followed by
-            // digits ("193k7", an OCR artefact) it is dropped.
+            // same year ("Browne, 1961a", "Popov, 1926A") and stays part of it; spaced ("1935 h")
+            // or followed by digits ("193k7", an OCR artefact) it is dropped.
             if i < to {
                 let nx = &tokens[i];
-                if nx.kind == TokenKind::Word
-                    && starts_lower(&nx.text)
-                    && is_year_disambiguator(&nx.text)
+                let glued = is_glued_year_letter(tokens, i, to);
+                if glued
+                    || (nx.kind == TokenKind::Word
+                        && starts_lower(&nx.text)
+                        && is_year_disambiguator(&nx.text))
                 {
-                    let glued = nx.start == tokens[i - 1].end
-                        && nx.text.chars().count() == 1
-                        && nx.text.chars().all(|c| c.is_ascii_lowercase());
                     if glued {
                         for y in [&mut into.year, &mut into.imprint_year] {
                             if y.as_deref() == Some(tokens[i - 1].text.as_str()) {
@@ -772,9 +790,47 @@ fn parse_authors(tokens: &[Token], from: usize, to: usize, into: &mut Authorship
                         }
                     }
                     i += 1;
+                    // the letters of further works: "1900a, b", "1900a-c"
+                    while glued
+                        && i + 1 < to
+                        && (tokens[i].kind == TokenKind::Comma
+                            || (tokens[i].kind == TokenKind::Other && tokens[i].text == "-"))
+                        && tokens[i + 1].kind == TokenKind::Word
+                        && tokens[i + 1].text.chars().count() == 1
+                        && starts_lower(&tokens[i + 1].text)
+                        && tokens
+                            .get(i + 2)
+                            .is_none_or(|d| i + 2 >= to || d.kind != TokenKind::Dot)
+                    {
+                        i += 2;
+                    }
                 }
             }
             continue;
+        }
+
+        // "Sowerby 2nd": the generation in digits
+        if t.kind == TokenKind::Number && contains_lower(&cur) {
+            if let Some(generation) = ordinal_generation(tokens, i, to) {
+                append_space(&mut cur);
+                cur.push_str(generation);
+                i += 2;
+                continue;
+            }
+        }
+
+        // "ca. 1900", "c. 1900": the year is an estimate, its qualifier no author
+        if t.kind == TokenKind::Word && matches!(t.text.as_str(), "ca" | "c" | "circa") {
+            let year_at =
+                i + 1 + usize::from(tokens.get(i + 1).is_some_and(|d| d.kind == TokenKind::Dot));
+            if year_at < to
+                && tokens[year_at].kind == TokenKind::Number
+                && tokens[year_at].text.chars().count() == 4
+            {
+                flush(&mut cur, &mut authors);
+                i = year_at;
+                continue;
+            }
         }
 
         // "(Peters, 1876 (imprint 1877))", "(not 1877)": the keyword of an imprint year cited
@@ -898,6 +954,35 @@ fn parse_authors(tokens: &[Token], from: usize, to: usize, into: &mut Authorship
             continue;
         }
 
+        // "Smith, Jr.", "Loeblich, III", "Smith, J.K., Jr.", "Loeblich, A.R. III": the generation
+        // belongs to the author before the comma, it is neither one of its own nor initials
+        if t.kind == TokenKind::Word
+            && starts_upper(&t.text)
+            && t.text != "I"
+            && !after_separator.contains(&authors.len())
+            // "ROY, SEN & SAHA"
+            && !(shouted_team && is_lone_short_surname(tokens, i, from, to))
+            && !(cur.is_empty() && is_two_initials_after_comma(tokens, i, from, to))
+            && (cur.is_empty() || only_initials(&cur))
+        {
+            // undotted, "Sen" and "Jun" are surnames ("Smith, Sen & Roy")
+            let generation = generation_after_initials(tokens, i, to).filter(|(suffix, k)| {
+                author_ends_at(tokens, *k, to) && !matches!(suffix.as_str(), "Sen" | "Jun")
+            });
+            if let Some((suffix, next)) = generation {
+                let initials = std::mem::take(&mut cur);
+                if !initials.is_empty() {
+                    authors.push(initials.trim().to_string());
+                }
+                if let Some(author) = take_last_author(&mut authors, &after_separator) {
+                    authors.push(format!("{author} {suffix}"));
+                    i = next;
+                    continue;
+                }
+                cur = authors.pop().unwrap_or_default();
+            }
+        }
+
         // surname token
         if t.kind == TokenKind::Word && starts_upper(&t.text) {
             let text = t.text.clone();
@@ -928,6 +1013,20 @@ fn parse_authors(tokens: &[Token], from: usize, to: usize, into: &mut Authorship
                 i += 1 + usize::from(generation_i && dotted);
                 continue;
             }
+            // "SMITH JR.": in a shouted surname a dotted "JR." is the junior, no initials
+            if matches!(text.as_str(), "JR" | "SR")
+                && dotted
+                && contains_lower(&cur)
+                && tokens[i - 1].kind == TokenKind::Word
+                && is_all_upper(&tokens[i - 1].text)
+                && author_ends_at(tokens, i + 2, to)
+            {
+                append_space(&mut cur);
+                cur.push_str(&title_case_shouted(&text));
+                cur.push('.');
+                i += 2;
+                continue;
+            }
             // An all-capital particle between two all-capital words of a name is the particle
             // of a compound surname, not the initials of the word before it: "LIDTH DE JEUDE",
             // "ALVAREZ DEL TORO", "THYS VAN DEN AUDENAERDE" (#123).
@@ -949,7 +1048,7 @@ fn parse_authors(tokens: &[Token], from: usize, to: usize, into: &mut Authorship
                 && is_all_upper(&text)
                 && contains_lower(&cur)
                 && !cur.ends_with('.')
-                && !ends_with_particle_only(&cur)
+                && (!ends_with_particle_only(&cur) || surname_is_particle(&cur, tokens, i, to))
             {
                 let mut initials = text.clone();
                 let mut j = i + 1;
@@ -963,7 +1062,10 @@ fn parse_authors(tokens: &[Token], from: usize, to: usize, into: &mut Authorship
                 // particle inside the run ("Sowerby J. de C.") is kept with the initials
                 // after it, rendered like the initials-first "J.de C.Sowerby" (#26).
                 let mut particle_initials = String::new();
-                if j > i + 1 {
+                if j == i + 1 && text.chars().count() == 1 {
+                    // "Müller O F", "Smith J A K": spaced initials without dots
+                    j = take_undotted_initials(tokens, j, to, &mut initials);
+                } else if j > i + 1 {
                     j = take_initials_run(tokens, j, to, &mut initials);
                     if j + 2 < to
                         && tokens[j].kind == TokenKind::Word
@@ -978,6 +1080,14 @@ fn parse_authors(tokens: &[Token], from: usize, to: usize, into: &mut Authorship
                         let end = take_initials_run(tokens, j + 1, to, &mut after);
                         particle_initials =
                             format!("{} {}", tokens[j].text, format_initials(&after));
+                        j = end;
+                    }
+                }
+                // "Martens E. von, 1880", "Hoeven J. van der": particles ending the author belong
+                // in front of the surname
+                if particle_initials.is_empty() && j > i + 1 {
+                    if let Some((particles, end)) = trailing_particles(tokens, j, to) {
+                        particle_initials = particles + " ";
                         j = end;
                     }
                 }
@@ -1076,7 +1186,7 @@ fn parse_authors(tokens: &[Token], from: usize, to: usize, into: &mut Authorship
             // supply the dot so subsequent tokens chain ("A S. Xu" → "A.S.Xu").
             if text.chars().count() == 1
                 && text.chars().next().is_some_and(|c| c.is_uppercase())
-                && (i >= to || tokens[i].kind != TokenKind::Dot)
+                && (i >= to || (tokens[i].kind != TokenKind::Dot && !elision_at(tokens, i, to)))
             {
                 cur.push('.');
             }
@@ -1112,7 +1222,15 @@ fn parse_authors(tokens: &[Token], from: usize, to: usize, into: &mut Authorship
                     }
                     // continued upper-case piece (common in compound surnames
                     // "Saint-Lager", "Müll.Arg.")
-                    if starts_upper(&nx.text) && !cur.is_empty() && cur.ends_with('.') {
+                    if starts_upper(&nx.text)
+                        && !cur.is_empty()
+                        && cur.ends_with('.')
+                        && !(only_initials(&cur)
+                            && (is_shouted_particle(tokens, i, to)
+                                || nx.text != "I"
+                                    && generation_after_initials(tokens, i, to)
+                                        .is_some_and(|(_, k)| author_ends_at(tokens, k, to))))
+                    {
                         cur.push_str(&normalise_author_case(&nx.text));
                         i += 1;
                         continue;
@@ -1209,6 +1327,11 @@ fn parse_authors(tokens: &[Token], from: usize, to: usize, into: &mut Authorship
             if i < to && tokens[i].kind == TokenKind::Word {
                 cur.push_str(&tokens[i].text);
                 i += 1;
+                // "L' Hér. ex Aiton"
+                if starts_upper(&tokens[i - 1].text) && i < to && tokens[i].kind == TokenKind::Dot {
+                    cur.push('.');
+                    i += 1;
+                }
             }
             continue;
         }
@@ -1392,12 +1515,39 @@ fn invert_all(authors: &[String], after_separator: &[usize]) -> Vec<String> {
                     continue;
                 }
             }
-            let joinable = !after_separator.contains(&(i + 1))
-                || (!cur.ends_with('.') && !has_capital_run(next));
+            let separated = after_separator.contains(&(i + 1));
+            let joinable = if separated {
+                !cur.ends_with('.') && !has_capital_run(next)
+            } else {
+                // "Kunth, A.DC. & Poir.": de Candolle, and "C.Presl" has its initials already
+                !is_de_candolle(next) && !starts_with_initial(cur)
+            };
             if joinable && looks_like_surname(cur) && looks_like_initials(next) {
                 out.push(format!("{}{}", format_initials(next), cur));
                 i += 2;
                 continue;
+            }
+            if joinable && !separated {
+                // "Haan, W. de", "Hoeven, J. van der"
+                if let Some((initials, particles)) =
+                    initials_and_particles(next).filter(|_| looks_like_surname(cur))
+                {
+                    out.push(format!("{}{particles} {cur}", format_initials(initials)));
+                    i += 2;
+                    continue;
+                }
+                // "COX, J.C.", "LI, X.": a surname too short to tell from initials but for the
+                // dotted ones after it
+                if is_short_shouted_surname(cur) && next.contains('.') && looks_like_initials(next)
+                {
+                    out.push(format!(
+                        "{}{}",
+                        format_initials(next),
+                        title_case_shouted(cur)
+                    ));
+                    i += 2;
+                    continue;
+                }
             }
         }
         out.push(invert_author(cur));
@@ -1414,17 +1564,28 @@ fn shared_surname<'a>(cur: &str, next: &'a str) -> Option<&'a str> {
         let mut cs = s.chars();
         cs.next().is_some_and(char::is_uppercase) && cs.next() == Some('.')
     };
-    if cur.chars().count() != 2 || !one_initial(cur) || !one_initial(next) {
+    // or as many of two or three on both sides, `P.L. & H.M.Crouan`; "H.B.K." before `D.Löve` are
+    // Humboldt, Bonpland and Kunth
+    let initials = |s: &str| {
+        let mut rest = s;
+        let mut n = 0;
+        while one_initial(rest) {
+            rest = rest[rest.find('.').expect("just seen") + 1..].trim_start();
+            n += 1;
+        }
+        (n, s.len() - rest.len())
+    };
+    let ((n, end), (next_n, surname)) = (initials(cur), initials(next));
+    if n == 0 || end != cur.len() || n != next_n {
         return None;
     }
-    let surname = next[next.find('.')? + 1..].trim_start();
+    let surname = &next[surname..];
     let mut cs = surname.chars();
     (cs.next().is_some_and(char::is_uppercase) && cs.next().is_some_and(char::is_lowercase))
         .then_some(surname)
 }
 
-/// Java `AuthorshipParser.invertAuthor(String)`. Re-orders names like "Surname, J.L." or
-/// "Surname Initials" into the canonical "J.L.Surname" form (no space between dotted
+/// Java `AuthorshipParser.invertAuthor(String)`. Re-orders names like "Surname J.L." into the canonical "J.L.Surname" form (no space between dotted
 /// initials and the surname). Package-private in Java (widened visibility); no caller
 /// outside this module in this port, so kept private here (see the module doc comment).
 fn invert_author(s: &str) -> String {
@@ -1433,17 +1594,7 @@ fn invert_author(s: &str) -> String {
         return String::new();
     }
 
-    // Pattern A: "Surname, X.Y." or "Surname, XY" — exactly one comma, not at position 0.
-    if let Some(comma) = s.find(',') {
-        if comma > 0 && !s[comma + 1..].contains(',') {
-            let surname = s[..comma].trim();
-            let initials = s[comma + 1..].trim();
-            if looks_like_surname(surname) && looks_like_initials(initials) {
-                return format!("{}{}", format_initials(initials), surname);
-            }
-        }
-    }
-    // Pattern B: "Surname X.Y." (trailing dotted initials). Without a dot the trailing
+    // "Surname X.Y." (trailing dotted initials). Without a dot the trailing
     // all-caps part is a CJK-style surname-first author ("Zhang F", "Pan Z-X") and must
     // be preserved verbatim. Particles like "Van", "de" must be kept on the surname side.
     if let Some(last_space) = s.rfind(' ') {
@@ -1484,6 +1635,142 @@ fn take_initials_run(tokens: &[Token], mut j: usize, to: usize, out: &mut String
         }
     }
     j
+}
+
+/// The rest of an undotted, spaced run of initials ("Müller O F", "Smith J A K") from `tokens[j]`
+/// on, if the author ends with it; returns the index past it, or `j` where it does not
+/// ("Balsamo M Fregni"). An `I` at the end is left for [`generation_after_initials`].
+fn take_undotted_initials(tokens: &[Token], j: usize, to: usize, out: &mut String) -> usize {
+    let mut k = j;
+    while k < to
+        && tokens[k].kind == TokenKind::Word
+        && tokens[k].text.chars().count() == 1
+        && is_all_upper(&tokens[k].text)
+        && !(tokens[k].text == "I" && author_ends_at(tokens, k + 1, to))
+    {
+        k += 1;
+    }
+    let ends = author_ends_at(tokens, k, to) || matches!(tokens[k].text.as_str(), "I" | "?");
+    if k == j || !ends {
+        return j;
+    }
+    for t in &tokens[j..k] {
+        out.push_str(&t.text);
+    }
+    k
+}
+
+/// Particles from `tokens[k]` on that end the author ("von" of "Martens E. von", "van der" of
+/// "Hoeven J. van der"), and the index past them.
+fn trailing_particles(tokens: &[Token], k: usize, to: usize) -> Option<(String, usize)> {
+    let end = (k..to)
+        .find(|&e| {
+            let t = &tokens[e];
+            !(t.kind == TokenKind::Word && starts_lower(&t.text) && is_particle(&t.text))
+        })
+        .unwrap_or(to);
+    // the "in" of a citation and the "y" between authors are in the particle table too
+    let ends = end > k && author_ends_at(tokens, end, to) && !author_ends_at(tokens, k, to);
+    let words: Vec<&str> = tokens[k..end].iter().map(|t| t.text.as_str()).collect();
+    ends.then(|| (words.join(" "), end))
+}
+
+/// `W.de`, `J.van der`: the initials of a surname-first author and the particles behind them,
+/// which belong in front of the surname.
+fn initials_and_particles(s: &str) -> Option<(&str, &str)> {
+    let (initials, particles) = s.split_at(s.rfind('.')? + 1);
+    let particles = particles.trim();
+    (looks_like_initials(initials)
+        && !particles.is_empty()
+        && particles
+            .split_whitespace()
+            .all(|p| starts_lower(p) && is_particle(p)))
+    .then_some((initials, particles))
+}
+
+/// The last author read, to put a generation behind it: with its initials in front if they follow
+/// a comma ("Smith", "J.K." -> `J.K.Smith`). `None` where it is no full surname.
+fn take_last_author(authors: &mut Vec<String>, after_separator: &[usize]) -> Option<String> {
+    let last = authors.last()?;
+    if looks_like_initials(last) {
+        let [.., surname, initials] = &authors[..] else {
+            return None;
+        };
+        if after_separator.contains(&(authors.len() - 1))
+            || !looks_like_surname(surname)
+            || starts_with_initial(surname)
+        {
+            return None;
+        }
+        let author = format!("{}{surname}", format_initials(initials));
+        authors.truncate(authors.len() - 2);
+        return Some(author);
+    }
+    (contains_lower(last) && !last.ends_with('.')).then(|| authors.pop().expect("just seen"))
+}
+
+/// The generation of "Sowerby 2nd", a digit and its glued ordinal ending the author.
+fn ordinal_generation(tokens: &[Token], i: usize, to: usize) -> Option<&'static str> {
+    let nx = tokens
+        .get(i + 1)
+        .filter(|nx| i + 1 < to && nx.kind == TokenKind::Word && nx.start == tokens[i].end)?;
+    if !author_ends_at(tokens, i + 2, to) {
+        return None;
+    }
+    match (tokens[i].text.as_str(), nx.text.as_str()) {
+        ("1", "st") => Some("I"),
+        ("2", "nd") => Some("II"),
+        ("3", "rd") => Some("III"),
+        ("4", "th") => Some("IV"),
+        _ => None,
+    }
+}
+
+/// A capitalised particle that is the whole surname, before dotted initials ending the author:
+/// "Das I.", "Le T.H.", "Ten L.N.".
+fn surname_is_particle(cur: &str, tokens: &[Token], i: usize, to: usize) -> bool {
+    let cur = cur.trim();
+    let mut run = String::new();
+    starts_upper(cur)
+        && !cur.contains([' ', '.'])
+        && tokens.get(i + 1).is_some_and(|d| d.kind == TokenKind::Dot)
+        && author_ends_at(tokens, take_initials_run(tokens, i, to, &mut run), to)
+        && !run.is_empty()
+}
+
+/// A stray space after an elision ("O' Brien", "D' Orbigny"): the apostrophe at `tokens[i]`, glued
+/// to the letter before it, goes on with a capitalised name.
+fn elision_at(tokens: &[Token], i: usize, to: usize) -> bool {
+    tokens[i].kind == TokenKind::Other
+        && tokens[i].text == "'"
+        && i > 0
+        && tokens[i - 1].end == tokens[i].start
+        && i + 1 < to
+        && tokens[i + 1].kind == TokenKind::Word
+        && starts_upper(&tokens[i + 1].text)
+}
+
+/// `DC.`, `A.DC.`, `C.DC.` and the team `HBK.` are authors, not the initials of the one before
+/// them: "Lam., DC. & Poir." (#21 for the comma).
+fn is_de_candolle(s: &str) -> bool {
+    s.ends_with("DC.") || matches!(s, "HBK." | "H.B.K.")
+}
+
+/// Two or three capitals with a vowel, no dot: "COX", "LI", "WU".
+fn is_short_shouted_surname(s: &str) -> bool {
+    (2..=3).contains(&s.chars().count())
+        && s.chars().all(char::is_uppercase)
+        && s.chars().any(|c| "AEIOUYÄÖÜÉÈÅØ".contains(c))
+}
+
+/// A single letter glued to the year before it, telling apart works of one year: "1961a", "1926A".
+fn is_glued_year_letter(tokens: &[Token], i: usize, to: usize) -> bool {
+    i > 0
+        && i < to
+        && tokens[i].kind == TokenKind::Word
+        && tokens[i].start == tokens[i - 1].end
+        && tokens[i].text.len() == 1
+        && tokens[i].text.chars().all(|c| c.is_ascii_alphabetic())
 }
 
 /// A number of one or two digits ending the authors, no year and no end of a year range: it was
@@ -1572,6 +1859,19 @@ fn particle_surname_at(tokens: &[Token], mut k: usize, to: usize) -> bool {
         && !initial_follows
 }
 
+/// `Forster, JR` is Johann Reinhold and `Lepekhin, II` Ivan Ivanovich: two capitals with no dot after the
+/// comma of a surname in mixed case are initials, not the junior or the second. `FORSTER, JR` can be
+/// either and stays the junior.
+fn is_two_initials_after_comma(tokens: &[Token], i: usize, from: usize, to: usize) -> bool {
+    matches!(tokens[i].text.as_str(), "JR" | "SR" | "II")
+        && tokens.get(i + 1).filter(|_| i + 1 < to).map(|t| t.kind) != Some(TokenKind::Dot)
+        && i >= from + 2
+        && tokens[i - 2].kind == TokenKind::Word
+        && contains_lower(&tokens[i - 2].text)
+        // with initials of their own already: "J.R. Forster, JR"
+        && !(i >= from + 3 && tokens[i - 3].kind == TokenKind::Dot)
+}
+
 /// The generation at `tokens[k]` behind a surname-first author's initials, rendered as it
 /// goes after the surname (`II`, `Jr.`), and the index past it. Roman numerals come out
 /// upper-case and lose a trailing dot. A spaced, undotted `I` counts too, since the author
@@ -1612,8 +1912,20 @@ fn has_capital_run(s: &str) -> bool {
     false
 }
 
-/// Java `AuthorshipParser.looksLikeSurname(String)`.
+/// Java `AuthorshipParser.looksLikeSurname(String)`; unlike there, particles may open the surname
+/// (`van den Boom`, `d'Orbigny`, `'t Hart`).
 fn looks_like_surname(s: &str) -> bool {
+    let mut s = s;
+    while let Some((first, rest)) = s.split_once(' ') {
+        // "den" and "dem" are no particles of their own, they are epithets too
+        let particle =
+            (starts_lower(first) && is_particle(first)) || matches!(first, "'t" | "den" | "dem");
+        if !particle {
+            break;
+        }
+        s = rest;
+    }
+    let s = s.strip_prefix("d'").unwrap_or(s);
     if s.chars().count() < 2 {
         return false;
     }

@@ -2,7 +2,7 @@
 
 use std::sync::LazyLock;
 
-use regex::Regex;
+use crate::rx::Regex;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TokenKind {
@@ -145,6 +145,33 @@ fn is_all_upper(s: &str) -> bool {
     true
 }
 
+/// The capital `X` at byte `at`, a word of its own, is the initial of an author and no hybrid sign:
+/// "Zhang X et al., 2005", "Zhang X & Li Y", "Smith & X Zhang, 2005". An undotted initial is the
+/// usual style of Chinese authors, and what follows it is an author list, not the epithet or the
+/// second name of a hybrid ("Asplenium X inexpectatum", "Abies alba X Abies nigra").
+pub(crate) fn is_initial_x(s: &str, at: usize) -> bool {
+    static AUTHORS_GO_ON: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^(?:[&,;)]|\(?[12](?-u:\d{3})\b|(?:et|and|ex|in)\s)").unwrap()
+    });
+    static SURNAME: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^\p{Lu}[\p{L}'-]+\.?(?:,?\s*\(?[12](?-u:\d{3})\b|\s*[&;]|\s+(?:et|and|ex)\s)")
+            .unwrap()
+    });
+    static SEPARATED: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?:[&,;(]|\b(?:et|and|ex))$").unwrap());
+    if !s[at..].starts_with('X') {
+        return false;
+    }
+    let before = s[..at].trim_end();
+    let after = s[at + 1..].trim_start();
+    let word_before = before.rsplit([' ', '(']).next().unwrap_or("");
+    let surname_before = word_before.starts_with(char::is_uppercase)
+        && word_before.chars().any(char::is_lowercase)
+        && before.contains([' ', '(']);
+    (AUTHORS_GO_ON.is_match(after) && (surname_before || SEPARATED.is_match(before)))
+        || SURNAME.is_match(after)
+}
+
 /// Single-pass tokenizer. Faithful port of the Java `Tokenizer.tokenize`.
 /// Whitespace is consumed and not emitted. Letter runs may include internal hyphens,
 /// apostrophes, underscores and stray '!' when flanked by letters/digits.
@@ -226,7 +253,7 @@ pub fn tokenize(input: &str) -> Vec<Token> {
             if char_count == 1 && (first == 'x' || first == 'X') {
                 let left_ok = word_start == 0 || is_whitespace_java(cs[word_start - 1].1);
                 let right_ok = k == n || is_whitespace_java(cs[k].1);
-                let kind = if left_ok && right_ok {
+                let kind = if left_ok && right_ok && !is_initial_x(input, start_b) {
                     TokenKind::HybridMark
                 } else {
                     TokenKind::Word

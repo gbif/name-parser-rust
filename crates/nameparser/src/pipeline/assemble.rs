@@ -38,10 +38,12 @@
 
 use std::sync::LazyLock;
 
-use regex::Regex;
+use crate::rx::Regex;
 
 use crate::model::name::split_gtdb_suffix;
-use crate::model::{rank_utils, warnings, Authorship, NameType, NomCode, ParsedName, Rank, State};
+use crate::model::{
+    rank_utils, warnings, Authorship, NamePart, NameType, NomCode, ParsedName, Rank, State,
+};
 use crate::pipeline::authorship_parser::AuthState;
 use crate::pipeline::blacklisted_epithets;
 use crate::pipeline::code_inference;
@@ -316,6 +318,7 @@ pub(crate) fn finish(ctx: &mut ParseContext, auth_state: Option<&AuthState>) {
     if unranked_section {
         ctx.name.rank = Rank::InfragenericName;
     }
+    flag_new_hybrid(&mut ctx.name);
     if ctx.name.code.is_none() {
         code_inference::infer(ctx, auth_state.filter(|_| !authorship_dropped));
     }
@@ -333,6 +336,12 @@ pub(crate) fn finish(ctx: &mut ParseContext, auth_state: Option<&AuthState>) {
     // Step 12: rank-restricted code mismatch with the caller-supplied code → override the
     // code to what the rank requires and warn (e.g. supersect. is botany-only).
     code_inference::apply_rank_code_mismatch(ctx);
+
+    // A trinomial is no species: the rank of a marker that is one only straight after the genus,
+    // "Rubus fruticosus agamosp. chloocladus", is unknown. Java kept SPECIES.
+    if ctx.name.rank == Rank::Species && ctx.name.infraspecific_epithet.is_some() {
+        ctx.name.rank = Rank::InfraspecificName;
+    }
 
     // Step 13: zoological trinomials default to SUBSPECIES, not the generic
     // INFRASPECIFIC_NAME: ICZN doesn't use rank markers for subspecies, so a bare "Genus
@@ -442,6 +451,39 @@ pub(crate) fn finish(ctx: &mut ParseContext, auth_state: Option<&AuthState>) {
     }
 }
 
+/// The rank of a new hybrid in its nomenclatural note, without the `notho` in front.
+static NEW_HYBRID: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?-u:\bnotho(gen|subgen|subg|sect|subsect|ser|sp|spec|subsp|subspec|ssp|var|subvar|f|form|forma|m|morph)\b)").unwrap()
+});
+
+/// A note on a new hybrid tells which part of the name is one, as the hybrid sign does (ICN Art.
+/// H.3.1): `Mentha smithiana nothosp. nov.` is `Mentha ×smithiana`.
+fn flag_new_hybrid(name: &mut ParsedName) {
+    let Some(note) = name.nomenclatural_note.take() else {
+        return;
+    };
+    for caps in NEW_HYBRID.captures_iter(&note) {
+        let (part, named) = match &caps[1] {
+            "gen" => (
+                NamePart::Generic,
+                name.genus.is_some() || name.uninomial.is_some(),
+            ),
+            "subgen" | "subg" | "sect" | "subsect" | "ser" => {
+                (NamePart::Infrageneric, name.infrageneric_epithet.is_some())
+            }
+            "sp" | "spec" => (NamePart::Specific, name.specific_epithet.is_some()),
+            _ => (
+                NamePart::Infraspecific,
+                name.infraspecific_epithet.is_some(),
+            ),
+        };
+        if named {
+            name.add_notho(part);
+        }
+    }
+    name.nomenclatural_note = Some(note);
+}
+
 /// The INDETERMINED warning flags exactly the names [`ParsedName::is_indetermined`] holds for: the
 /// rank asks for an epithet the name lacks, a phrase standing in for it or not (`Rhizobium sp.`,
 /// `Serratia sp. RE1-2a`, `Grevillea brachystylis subsp. Busselton (…)`). The steps before add
@@ -515,7 +557,7 @@ pub(crate) fn is_unlikely_year(year: Option<&str>) -> bool {
     }
     // the letter of "1961a" tells apart works of the same year
     let year = year
-        .strip_suffix(|c: char| c.is_ascii_lowercase())
+        .strip_suffix(|c: char| c.is_ascii_alphabetic())
         .unwrap_or(year);
     if !YEAR_4DIGIT.is_match(year) {
         return true;

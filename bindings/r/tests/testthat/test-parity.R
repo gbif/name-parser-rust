@@ -13,12 +13,12 @@ testthat::test_that("parse_name_json matches the golden snapshot over the benchm
   testthat::skip_if_not_installed("jsonlite")
 
   # PlainTextReader rule: name is the text before the first TAB, trimmed; skip blank/# lines.
-  raw <- readLines(corpus, warn = FALSE)
+  raw <- readLines(corpus, warn = FALSE, encoding = "UTF-8")
   names_vec <- trimws(sub("\t.*$", "", raw))
   keep <- nzchar(names_vec) & !startsWith(raw, "#")
   names_vec <- names_vec[keep]
 
-  expected <- readLines(oracle, warn = FALSE)
+  expected <- readLines(oracle, warn = FALSE, encoding = "UTF-8")
   testthat::expect_equal(length(names_vec), length(expected))
 
   norm <- function(o) {

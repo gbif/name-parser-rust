@@ -1404,7 +1404,7 @@ mod tests {
         // already covers; `Informal`/`Placeholder` are the reachable non-Scientific types on
         // the `Ok(..)` path, so one of those is what actually exercises the `type_ !=
         // NameType::Scientific` arm of the predicate on a successful parse.
-        let outcome = nameparser::parse_name("GenusANIC_3", None, None, None);
+        let outcome = nameparser::parse_name("OdontellidaeGEN", None, None, None);
         let pn = outcome.as_ref().expect("should parse");
         assert_eq!(pn.type_, NameType::Informal);
         assert!(is_interesting(&outcome));

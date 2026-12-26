@@ -594,16 +594,16 @@ fn hort_annotations() {
 fn removing_nomenclatural_annotations() {
     // group: Removing nomenclatural annotations. Known nomenclatural notes are
     // stripped into nomenclaturalNote. Bacterial "str." (strain) marker is kept
-    // in the canonical (consistent with bacterial pv. policy). Semicolon-separated
-    // "(nomen nudum)" is currently captured as nomNote when it has the canonical
-    // form; the bare "Nomen Nudum" trailing form is not recognised.
+    // in the canonical (consistent with bacterial pv. policy).
     assert_name("Amphiprora pseudoduplex (Osada & Kobayasi, 1990) comb. nov.")
         .species("Amphiprora", "pseudoduplex")
         .bas_authors(Some("1990"), &["Osada", "Kobayasi"])
         .nom_note("comb. nov.")
         .nothing_else();
+    // the strain Fusaro, in either case: no epithet
     assert_name("Methanosarcina barkeri str. fusaro")
-        .infra_species("Methanosarcina", "barkeri", Rank::Strain, "fusaro")
+        .indet("Methanosarcina", "barkeri", Rank::Strain)
+        .phrase("fusaro")
         .nothing_else();
     assert_name("Arthopyrenia hyalospora (Nyl.) R.C. Harris comb. nov.")
         .species("Arthopyrenia", "hyalospora")

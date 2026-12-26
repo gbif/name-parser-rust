@@ -5,6 +5,47 @@ crate `gbif-name-parser`, the CLI, the Python and R packages and the Java `name-
 model they implement is the Java `org.gbif:name-parser-api`, versioned on its own (see its
 [VERSIONS.md](https://github.com/gbif/name-parser/blob/dev/VERSIONS.md)).
 
+## Unreleased
+
+- About twice as fast: a pattern is searched for only if the name has the characters every match of it
+  must have, and compiled only then. A single name on the command line takes a third of the time.
+- A genus given with a code but no rank gets no rank for its ending any more: *Escherichia* was a
+  class, *Fragaria* an infraorder. A class in -ia or a subtribe in -ina needs its rank given.
+- Authorship: initials, particles and generations (`P.L. & H.M. Crouan`, `van't Hart`, `Hook. f.`), teams
+  before the title of a work, ex citations with two years (`Vaucher 1803 ex Bornet & Flahault 1888`
+  has the year 1888), imprint years in quotes or square brackets.
+- Ranks written out or in capitals (`Rosa section Caninae`, `tribe Poeae`), notes on a new rank or
+  status (`stat. nov.`, `subsp. nov.`), lists of notes, `conf.` and `cfr.`, `s.s.`
+- All that follows `str.` or `strain` is the strain, with its number, and the epithet before it stays.
+- Cultivars with a note, a Group or a bracketed author next to them.
+- Unpublished names (`in prep.`, `unpubl.`, `in press`) are manuscript names.
+- HTML tags and the dagger are taken off before a name is classified: `†Allosaurus indet.` was a
+  placeholder.
+- The race of a plant pathogen is the phrase of the name (`Puccinia graminis f. sp. tritici race 5`).
+- An infraspecific name of unknown rank is INFRASPECIFIC_NAME throughout, also a letter-marked one
+  (`Phormidium corium y. inaequale`), which was OTHER.
+- Apomictic taxa: `Taraxacum agamosp. alatum` is a plain species and `Rubus fruticosus agamovar.
+  graecensis` a variety, with the new warning `apomictic rank marker removed`. `agamosubsp.`, `agamof.`
+  and the ranks written out are read too. `microsp.` is a species marker as well, with the warning
+  `microspecies marker removed`.
+- Nomenclatural notes keep their Latin (`nom. et typ. cons.`, not `nom. & typ. cons.`), and are read
+  before a basionym author (`Aus bus comb. nov. (Smith) Jones`) and in brackets (`Chassalia dekoningii
+  (sp. nov.) O. Lachenaud`). Those of new hybrids are known and tell the hybrid: `Mentha smithiana
+  nothosp. nov.` `Aus bus Jones, 1900 incertae sedis` is a name with a taxonomic note.
+- R: the Windows package no longer crashes when built with Rust 1.101.
+- `Cargo.lock` is tracked, so that every build has the dependencies the tests ran with. The module
+  `regexes`, which the engine never used, is no longer public.
+- `Xestia c nigrum` is *c-nigrum*, while in `Corvus c. cornix L.` the letter is the species.
+- The name repeated in front of its separate authorship is dropped (`Xylopia phloiodora` + `Xylopia
+  phloiodora Mildbr.`), and so is a classification behind the name, with a warning (`Physa turrita
+  subterclass Tectipleura A. E. Férussac, 1814`).
+- A capitalised infraspecific epithet with its author is one: `Imperata cylindrica var. Koenigii (Retz.)
+  Durand et Schinz`.
+- An author behind a note is no co-author: `Amoebidae Ehrenberg, 1838, stat. nov. Page, 1987`.
+- `gbif:12345`, LSIDs and URLs are identifiers. `sp. nov.` alone is a placeholder.
+- A rendered name shows the qualifier of a uninomial (`cf. Craticula`), and no `cv.` before the
+  epithet of a subspecies (`Gallus gallus domesticus 'Leghorn'`).
+
 ## 0.5.1 (2026-11-27, api 6.0.2)
 
 - A GTDB name (`Desulfobacterota_B`) is INFORMAL, anchored on the taxon it was split from (#244).

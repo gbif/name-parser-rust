@@ -18,7 +18,7 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-use regex::Regex;
+use crate::rx::Regex;
 use serde::Serialize;
 
 use crate::model::enums::{NamePart, NameType, NomCode, Rank, State};
@@ -238,9 +238,10 @@ pub struct ParsedName {
 /// `\b(1[5-9]\d{2}|20\d{2}|2100)\b`, compiled with no `Pattern.UNICODE_CHARACTER_CLASS`
 /// flag — Java's `\b` is therefore ASCII-only there, ported here as `(?-u:\b)` on both
 /// sides rather than the crate's Unicode-default `\b` (this port's per-pattern flag rule;
-/// see `pipeline::preflight`'s module doc for the rule spelled out in full).
+/// see `pipeline::preflight`'s module doc for the rule spelled out in full). A letter may follow that
+/// tells the works of a year apart, `Jones, 1900a`.
 static PUBLISHED_IN_YEAR: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?-u:\b(1[5-9]\d{2}|20\d{2}|2100)\b)").unwrap());
+    LazyLock::new(|| Regex::new(r"(?-u:\b(1[5-9]\d{2}|20\d{2}|2100)[a-z]?\b)").unwrap());
 
 /// A word with the suffix GTDB gives a taxon it splits, an underscore and one to three capitals
 /// (`Pseudomonas_E`, `Bacillus_BF`, `mitis_I`), as the taxon and the suffix. Not a lower-case label

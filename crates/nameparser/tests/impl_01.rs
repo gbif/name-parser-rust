@@ -342,7 +342,7 @@ fn nom_cons() {
     assert_name("Polygala vulgaris L., 1753 [nom. et typ. cons.]")
         .species("Polygala", "vulgaris")
         .comb_authors(Some("1753"), &["L."])
-        .nom_note("nom. & typ. cons.")
+        .nom_note("nom. et typ. cons.")
         .nothing_else();
 }
 

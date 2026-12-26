@@ -55,7 +55,7 @@ fn published_in_year() {
 
 // An "in <publication>" citation INSIDE the parenthesised basionym: the year is the
 // basionym's and the "in …" tail is the publishedIn reference.
-// "Hypsicera femoralis (Geoffroy in Fourcroy, 1785)" → basionym "Geoffroy, 1785" (ZOOLOGICAL),
+// "Hypsicera femoralis (Geoffroy in Fourcroy, 1785)" → basionym "Geoffroy, 1785",
 // publishedIn "Fourcroy, 1785".
 #[test]
 fn in_author_inside_basionym() {

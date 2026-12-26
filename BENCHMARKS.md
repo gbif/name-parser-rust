@@ -11,7 +11,7 @@ from the Java repo's own `benchmarks.md` (JDK 17, same machine).
 
 ## TL;DR
 
-Same 8,017-name corpus (`benchmark-data.txt`) for every row; batch, out-of-process, warmed:
+Same 8,017-name corpus (`benchmark-data.txt` as it was then, see §1) for every row; batch, out-of-process, warmed:
 
 | Parser | avg µs/name | worst single name | vs 4.2.0 |
 |---|---:|---:|---:|
@@ -47,7 +47,11 @@ Absolute µs/name are **only comparable within a context**, never across:
 
 ## 1. Batch throughput — native CLI, 8,017-name corpus
 
-`benchmark-data.txt` here is byte-identical (modulo a header comment) to the Java repo's
+The corpus was pruned after these runs, to 4,302 names: 630 were in it twice, and of its 3,216 virus names
+one of each shape stays (the others are in `viruses.txt`). A virus is recognised early and parses fast, so
+the average over the pruned corpus is higher; compare new runs with each other, not with the numbers here.
+
+`benchmark-data.txt` was then byte-identical (modulo a header comment) to the Java repo's
 `data/benchmark-data.txt`. Both parsers classify the same 8,017 names into the same
 by-`NameType` breakdown — this is full parsing, not a shortcut.
 
@@ -90,6 +94,21 @@ Stable across 3 back-to-back repeats per side (avg / p50 / p95, µs; every run i
 | 1 | 13.73 / 14.46 / 32.29 | 28.77 / 24.79 / 78.50 |
 | 2 | 13.95 / 15.17 / 32.33 | 29.56 / 25.00 / 82.17 |
 | 3 | 12.95 / 14.12 / 30.00 | 29.49 / 24.54 / 82.17 |
+
+**Since 0.5.1**, `rx.rs` rules most patterns out by the characters of a name before it searches. The
+runs above were not repeated; these are from a cloud VM with 4 cores, so compare the columns, not
+with the table above:
+
+| | 0.5.1 | now |
+|---|---:|---:|
+| `cargo bench -- parse_corpus`, 8,017 names | 30.2 µs/name | 12.9 µs/name |
+| CLI, the corpus six times over, fastest of 9 runs | 34.7 µs/name | 16.9 µs/name |
+| CLI, 4,313 names with authorship three times over, fastest of 9 | 53.4 µs/name | 29.3 µs/name |
+| one name in a new process | 124–160 ms | 42–48 ms |
+
+The CLI figures hold the one-off compilation of the patterns, some 0.2 s. Over the pruned corpus of
+4,302 names, `cargo bench -- parse_corpus` takes 87 ms, 20 µs/name: the virus names it lost were the
+fastest.
 
 ## 2. Large corpus (millions of names) & the ReDoS tail
 

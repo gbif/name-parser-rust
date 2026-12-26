@@ -18,7 +18,6 @@ redundant	Aus bus (L.) Smith	Mill.			basionymAuthorship,combinationAuthorship,wa
 redundant	Mulleripicus funebris (Valenciennes, 1826)	Achille Valenciennes			combinationAuthorship	deliberate: a separate authorship holding less keeps the name string's year and brackets
 redundant	Amelanchier alnifolia (Nuttall) Nuttall ex M. Roemer var. alnifolia	(Nuttall) Nuttall ex M. Roemer			basionymAuthorship,combinationAuthorship	deliberate: a column repeating an autonym's species author is none of the autonym; written after the autonym in the name string, it is its own
 nosplit	"Accipiter bicolor (Vieillot, 1817)"				-	structural
-nosplit	"Pseudomonas denitrificans" (Christensen, 1903) Bergey et al., 1923, nom. rejic.				-	structural
 nosplit	? alba Smith				-	structural
 nosplit	Acidalia remutaria ab. n. undularia				-	structural
 nosplit	Ambrysus-Stål, 1862				-	structural
@@ -29,6 +28,7 @@ nosplit	Cyclostoma (Cyclophorus vel Leptopoma) thersites Shuttleworth 1852				-	
 nosplit	Ovis Aries Linnæus, 1758		SPECIES	ZOOLOGICAL	-	structural: "Ovis Aries" alone is a genus and its author, the epithet shows only with the authorship after it
 nosplit	Pentapanax angelicifoliusGriseb.				-	structural
 nosplit	Polypodium pectinatum (L. f.) typica Rosent				-	structural
+nosplit	Puccinia graminis f. sp. tritici Erikss. & Henning race 5				-	structural
 nosplit	fungi Meigen, 1830				-	structural
 nosplit	Loranthus incanus Schumach. & Thonn.  sessilis Sprague				-	structural
 separate	Stebbinsoseris gen. nov. ined.				combinationAuthorship,nomenclaturalNote	structural: "nov." opening the authorship column is no new-genus note
@@ -38,7 +38,6 @@ nosplit	Turkozelotes attavirus Chatzaki, 2019				-	structural: "Turkozelotes att
 nosplit	Balanus (sect. Ortho-balanus) Hoek, 1913				-	structural: alone a botanical section, the year after a comma makes it an unranked infrageneric name (#171)
 nosplit	Balanus (sect. Membrano-balanus) Hoek, 1913				-	structural: alone a botanical section, the year after a comma makes it an unranked infrageneric name (#171)
 nosplit	Balanus (sect. Patello-balanus) Hoek, 1913				-	structural: alone a botanical section, the year after a comma makes it an unranked infrageneric name (#171)
-separate	Aegeria gen. Fabricius, 1807		GENUS		combinationAuthorship	structural: a rank label "gen." opening the authorship column is no part of the name
 nosplit	Feronia (div. Percus) Dejean, 1828				-	structural: alone a botanical division, the year after a comma makes it an unranked infrageneric name (#171)
 nosplit	Acetobacter (subgen. Gluconoacetobacter Yamada and Kondo 1985)				-	structural: the authorship stands inside the brackets (Prokaryotic Code Rule 10c)
 nosplit	Mangelia sl. sp.		SPECIES		-	structural: the sensu note stands between the genus and the sp. of its indetermined species (#251)
@@ -54,3 +53,23 @@ nosplit	Coccomyces "lignicola" ined.				-	structural: without its note the quote
 nosplit	Galium aparine L. coll.				-	structural: the aggregate marker follows the author
 nosplit	Rumex acetosella L. coll				-	structural: the aggregate marker follows the author
 nosplit	Galium aparine L. aggr.				-	structural: the aggregate marker follows the author
+nosplit	Aus (Bus) Smith, subgen. nov.				-	structural: only the note in the name string tells the rank
+nosplit	Ausinae Smith, subfam. nov.				-	structural: only the note in the name string tells the rank
+nosplit	Mentha smithiana Smith, nothosp. nov.				-	structural: without the name string's note the name is no hybrid
+nosplit	×Rosmentha Smith, nothogen. nov.				-	structural: only the note in the name string tells the rank
+nosplit	×Rosmentha smithii nothogen. et nothosp. nov.				-	structural: without the name string's note the name is no hybrid
+nosplit	Rosa sect. Rubra Smith, nothosect. nov.				-	structural: without the name string's note the name is no hybrid
+separate	Rosa alba nothosubsp. nov.				combinationAuthorship,nomenclaturalNote	structural: "nov." opening the authorship column is no note on the rank before it
+redundant	Rosa alba nothosubsp. nov.				combinationAuthorship	structural: "nov." opening the authorship column is no note on the rank before it
+redundant	Heliconius timareta subsp. nov.				combinationAuthorship	structural: "nov." opening the authorship column is no note on the rank before it
+separate	Heliconius timareta subsp. nov.				combinationAuthorship,nomenclaturalNote	structural: "nov." opening the authorship column is no note on the rank before it
+separate	Physa turrita subterclass Tectipleura A. E. Férussac, 1814				combinationAuthorship,warnings	structural: the classification glued behind the name is no start of an authorship column
+embedded	Xylopia phloiodora	Xylopia phloiodora Mildbr.			combinationAuthorship	structural: a name repeated in front of its authorship is only dropped from the authorship column
+redundant	Xylopia phloiodora	Xylopia phloiodora Mildbr.			combinationAuthorship	structural: a name repeated in front of its authorship is only dropped from the authorship column
+embedded	Aus bus subsp. cus	Aus bus subsp. cus (Mill.) De Wild.			basionymAuthorship,combinationAuthorship,state,unparsed	structural: a name repeated in front of its authorship is only dropped from the authorship column
+embedded	Aus bus	incertae sedis			phrase,taxonomicNote,type	deliberate: in the authorship column a note on the named species, right after a bare name the placeholder for its unplaced members
+redundant	Aus bus subsp. cus	Aus bus subsp. cus (Mill.) De Wild.			basionymAuthorship,combinationAuthorship,state,unparsed	structural: a name repeated in front of its authorship is only dropped from the authorship column
+redundant	Aus bus	incertae sedis			phrase,type	deliberate: in the authorship column a note on the named species, right after a bare name the placeholder for its unplaced members
+separate	Carcinus maenas subsection Heterotremata section Eubrachyura (Linnaeus, 1758)				basionymAuthorship,combinationAuthorship,warnings	structural: the classification glued behind the name is no start of an authorship column
+separate	Bosmina coregoni lilljeborgi parvorder Cladoceromorpha Sars				combinationAuthorship,warnings	structural: the classification glued behind the name is no start of an authorship column
+separate	Chimaera infraphylum Gnathostomata Linnaeus, 1758				combinationAuthorship,warnings	structural: the classification glued behind the name is no start of an authorship column

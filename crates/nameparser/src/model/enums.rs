@@ -1049,19 +1049,18 @@ impl NomCode {
 pub mod rank_utils {
     use super::{NomCode, Rank};
 
-    /// Java `RankUtils.SUFFICES_RANK_MAP` (`RankUtils.java:204-260`): per-`NomCode`
-    /// name-suffix -> `Rank` lookup, used by `Assemble.rankFromSuffix` (Phase 1 Slice 4
-    /// Task 3's "step 14" — suffix-based rank inference for a monomial once its code is
-    /// known, e.g. bacterial "...aceae" -> `FAMILY`). Each code's list is manually ordered
-    /// longest/most-specific-suffix first in Java's own source (that field's own doc
-    /// comment) — NOT re-sorted here; slice iteration order is exactly Java's
-    /// `LinkedHashMap` insertion order, so a first-match-wins linear scan by the consuming
-    /// task (`.iter().find(|(suffix, _)| name.ends_with(suffix))`) reproduces the same
-    /// "most specific first" behaviour with no sort needed on either side. Only the 4 codes
-    /// below appear at all in Java's map (`CULTIVARS`/`PHYTO`/`PHYLO` have no entry, matching
-    /// `Map.of(...)`'s fixed 4-key literal) — `None` for those three, mirroring `Map.get`'s
-    /// null for an absent key (`Assemble.rankFromSuffix`'s own `if (suffixes == null) return
-    /// null;` guard).
+    /// Java `RankUtils.SUFFICES_RANK_MAP`: the ranks the endings of a suprageneric name tell under
+    /// each code, for the names of a known code without a rank (`rank_from_suffix` in
+    /// `pipeline/assemble.rs`). An ending comes before any shorter one it ends in, so the first
+    /// match is the most specific one. Cultivars, phytosociological and phylogenetic names have no
+    /// such endings.
+    ///
+    /// Not listed is an ending many genera share, which tells no rank: with -ia, -aria, -acea and
+    /// -ina, *Escherichia* was a class, *Fragaria* an infraorder, *Echinacea* a superfamily and
+    /// *Globigerina* a subtribe. A sixth of all genera end in one of the four.
+    ///
+    /// `resources/rank-suffixes.tsv` lists the same: a test here and one of the Java binding
+    /// (`RankSuffixTest`) keep both tables equal to it.
     pub fn suffices_rank_map(code: NomCode) -> Option<&'static [(&'static str, Rank)]> {
         match code {
             NomCode::Bacterial => Some(&[
@@ -1072,7 +1071,6 @@ pub mod rank_utils {
                 ("idae", Rank::Subclass),
                 ("inae", Rank::Subtribe),
                 ("eae", Rank::Tribe),
-                ("ia", Rank::Class),
             ]),
             NomCode::Botanical => Some(&[
                 ("mycetidae", Rank::Subclass),
@@ -1089,8 +1087,6 @@ pub mod rank_utils {
                 ("aceae", Rank::Family),
                 ("idae", Rank::Subclass),
                 ("anae", Rank::Superorder),
-                ("acea", Rank::Superfamily),
-                ("aria", Rank::Infraorder),
                 ("ales", Rank::Order),
                 ("inae", Rank::Subtribe),
                 ("eae", Rank::Tribe),
@@ -1101,7 +1097,6 @@ pub mod rank_utils {
                 ("idae", Rank::Family),
                 ("inae", Rank::Subfamily),
                 ("ini", Rank::Tribe),
-                ("ina", Rank::Subtribe),
             ]),
             NomCode::Virus => Some(&[
                 ("viricetidae", Rank::Subclass),
@@ -1161,10 +1156,9 @@ pub mod warnings {
     /// NB: trailing space before the closing quote is verbatim from the Java source.
     pub const REMOVED_PREFIX: &str = "Removed: ";
     pub const LONG_NAME: &str = "unusually long name";
-    /// Rust-only so far (name-parser-api has no constant for it yet): a separately supplied
-    /// authorship differs from the one in the name string beyond holding less of it.
+    /// A separately supplied authorship differs from the one in the name string beyond holding less of it.
     pub const AUTHORSHIP_CONFLICT: &str = "separate authorship differs from the name string's";
-    /// Rust-only so far: a species epithet written with a capital, as Linnaeus did (`Ovis Aries`),
+    /// A species epithet written with a capital, as Linnaeus did (`Ovis Aries`),
     /// was put in lower case (ICZN Art. 28).
     pub const CAPITALISED_EPITHET: &str = "capitalised epithet put in lower case";
     /// No genus or epithet has a single letter (#246).
@@ -1175,6 +1169,12 @@ pub mod warnings {
     /// An infrageneric, specific or infraspecific epithet holding a digit or a character no
     /// scientific name uses (#244, #236): `Imshia aleu3ites`, `Ephedra przewalskiiß`.
     pub const UNUSUAL_EPITHET: &str = "epithet with digit or unusual character";
+    /// The rank marker told a taxon that reproduces asexually, by apomixis: `Taraxacum agamosp.
+    /// alatum`, `Rubus fruticosus agamovar. graecensis`. The rank is that of the plain marker.
+    pub const AGAMO_MARKER: &str = "apomictic rank marker removed";
+    /// The species was marked as a microspecies, `Taraxacum microsp. alatum`: a narrow one, most
+    /// often an apomictic one too, but not always.
+    pub const MICROSPECIES_MARKER: &str = "microspecies marker removed";
 }
 
 #[cfg(test)]
@@ -1892,6 +1892,53 @@ mod tests {
                 r.get_major_rank(),
                 Rank::InfraspecificName,
                 "{r:?} should collapse to INFRASPECIFIC_NAME"
+            );
+        }
+    }
+
+    /// The table equals `resources/rank-suffixes.tsv`, row by row, which the Java binding compares
+    /// with name-parser-api's `RankUtils.SUFFICES_RANK_MAP`.
+    #[test]
+    fn rank_suffixes_match_the_shared_table() {
+        let shared: Vec<(NomCode, &str, Rank)> = include_str!("../../resources/rank-suffixes.tsv")
+            .lines()
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .map(|l| {
+                let cols: Vec<&str> = l.split('\t').collect();
+                let [code, suffix, rank] = cols[..] else {
+                    panic!("not three columns: {l}")
+                };
+                (
+                    NomCode::from_name(code).expect(l),
+                    suffix,
+                    Rank::from_name(rank).expect(l),
+                )
+            })
+            .collect();
+        let table: Vec<(NomCode, &str, Rank)> = [
+            NomCode::Bacterial,
+            NomCode::Botanical,
+            NomCode::Cultivars,
+            NomCode::Phyto,
+            NomCode::Phylo,
+            NomCode::Virus,
+            NomCode::Zoological,
+        ]
+        .into_iter()
+        .flat_map(|code| {
+            let rows = rank_utils::suffices_rank_map(code).unwrap_or_default();
+            rows.iter().map(move |&(suffix, rank)| (code, suffix, rank))
+        })
+        .collect();
+        assert_eq!(table, shared);
+
+        // the first match counts: no ending is behind a shorter one it ends in
+        for (i, (code, suffix, _)) in table.iter().enumerate() {
+            assert!(
+                !table[..i]
+                    .iter()
+                    .any(|(c, s, _)| c == code && suffix.ends_with(s)),
+                "{code:?} -{suffix} is never reached"
             );
         }
     }

@@ -84,8 +84,8 @@ fn matches_java_tokenizer_over_corpus() {
 
 /// Re-baseline [`matches_java_tokenizer_over_corpus`]'s snapshot from the current tokenizer. Run
 /// with `cargo test -p gbif-name-parser --test tokenizer_golden regenerate -- --ignored`, then
-/// REVIEW the git diff before committing. Mirrors `format_golden`'s regeneration utility; the row
-/// set (column 0) is reused as-is, only the token stream in column 1 is rewritten.
+/// REVIEW the git diff before committing. Mirrors `format_golden`'s regeneration utility: one
+/// row per name of `testdata/benchmark-data.txt`.
 #[test]
 #[ignore = "regeneration utility — rewrites the golden snapshot; run manually then review the diff"]
 fn regenerate() {
@@ -93,10 +93,17 @@ fn regenerate() {
         env!("CARGO_MANIFEST_DIR"),
         "/../../testdata/golden/expected-tokens.tsv"
     );
-    let data = std::fs::read_to_string(path).expect("golden snapshot must exist to re-baseline it");
-    let mut out = String::with_capacity(data.len());
+    let corpus = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../testdata/benchmark-data.txt"
+    );
+    let data = std::fs::read_to_string(corpus).expect("the benchmark corpus");
+    let mut out = String::with_capacity(4 * data.len());
     for line in data.lines() {
-        let name = line.split_once('\t').map_or(line, |(n, _)| n);
+        let name = line.split('\t').next().unwrap_or("").trim();
+        if name.is_empty() || name.starts_with('#') {
+            continue;
+        }
         out.push_str(name);
         out.push('\t');
         out.push_str(&rust_stream(name));

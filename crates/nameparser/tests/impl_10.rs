@@ -573,23 +573,43 @@ fn bracketed_auct_note() {
 
 /// Old lichenological/botanical floras subdivide a species informally with letters
 /// ("a.", "b.", "a.a.", "a.b."). Such a letter marker between the species (with or
-/// without its author) and a following epithet is an infraspecific rank marker of the
-/// unmappable rank OTHER — "pulverulenta" is the infraspecific epithet.
+/// without its author) and a following epithet marks an infraspecific name of unknown rank —
+/// "pulverulenta" is the infraspecific epithet.
 #[test]
 fn letter_subdivision_rank() {
     assert_name("Graphis scripta L. a.b pulverulenta")
-        .infra_species("Graphis", "scripta", Rank::Other, "pulverulenta")
+        .infra_species(
+            "Graphis",
+            "scripta",
+            Rank::InfraspecificName,
+            "pulverulenta",
+        )
         .specific_authors(None, &["L."])
         .nothing_else();
     assert_name("Graphis scripta L. a.b. pulverulenta")
-        .infra_species("Graphis", "scripta", Rank::Other, "pulverulenta")
+        .infra_species(
+            "Graphis",
+            "scripta",
+            Rank::InfraspecificName,
+            "pulverulenta",
+        )
         .specific_authors(None, &["L."])
         .nothing_else();
     assert_name("Graphis scripta a.b pulverulenta")
-        .infra_species("Graphis", "scripta", Rank::Other, "pulverulenta")
+        .infra_species(
+            "Graphis",
+            "scripta",
+            Rank::InfraspecificName,
+            "pulverulenta",
+        )
         .nothing_else();
     assert_name("Graphis scripta a. pulverulenta")
-        .infra_species("Graphis", "scripta", Rank::Other, "pulverulenta")
+        .infra_species(
+            "Graphis",
+            "scripta",
+            Rank::InfraspecificName,
+            "pulverulenta",
+        )
         .nothing_else();
 }
 
@@ -728,6 +748,7 @@ fn a_rank_or_code_hint_settles_a_bracketed_word_after_the_genus() {
     assert_name_rank(name, Rank::Subgenus)
         .infrageneric_at("Humiriastrum", Rank::Subgenus, "Urban")
         .comb_authors(Some("1961"), &["Cuatrecasas"])
+        .code(NomCode::Zoological)
         .nothing_else();
     // the botanical code: a genus with its basionym author, the year notwithstanding
     assert_name_code(name, NomCode::Botanical)

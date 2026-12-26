@@ -498,16 +498,15 @@ fn an_indeterminate_species_marker_keeps_its_marker_in_the_phrase() {
 }
 
 /// A page reference is the tail of a PUBLICATION citation, so it must follow a year. Without one,
-/// a `:<digits>` tail is an identifier — `irmng:1017387` was filed as page 1017387.
+/// a `:<digits>` tail is an identifier — `Bacteroides caccae CAG:21` was filed as page 21.
 #[test]
 fn a_colon_digits_tail_with_no_year_is_not_a_published_page() {
-    for input in ["irmng:1017387", "Bacteroides caccae CAG:21"] {
-        match nameparser::parse(input, None, None, None) {
-            ParseResult::Parsed(pn) => {
-                assert_eq!(pn.published_in_page, None, "page for {input:?}")
-            }
-            other => panic!("expected `{input}` to be Parsed, got {other:?}"),
+    let input = "Bacteroides caccae CAG:21";
+    match nameparser::parse(input, None, None, None) {
+        ParseResult::Parsed(pn) => {
+            assert_eq!(pn.published_in_page, None, "page for {input:?}")
         }
+        other => panic!("expected `{input}` to be Parsed, got {other:?}"),
     }
 }
 
@@ -819,7 +818,7 @@ fn infraspecific_indeterminate_stays_parsed() {
 }
 
 #[test]
-fn binomial_with_a_trailing_annotation_currently_stays_parsed() {
+fn a_phytoplasma_named_after_its_host_species_is_no_name() {
     // "Persea americana phytoplasma" is a phytoplasma named after its host plant (a complete
     // binomial): no anchor, OTHER like the "Genus sp. phytoplasma" cases above.
     assert_unparsable("Persea americana phytoplasma", NameType::Other);
@@ -2337,4 +2336,117 @@ fn a_clade_code_is_no_genus() {
     }
     // a retrovirus's strain is a virus
     assert_unparsable_code("HIV-1 06TG.HT064", NameType::Other, NomCode::Virus);
+}
+
+/// The initials of the species author before an infraspecific phrase were the letter of a
+/// subspecies: `subsp. R Br. Young River`.
+#[test]
+fn species_author_before_an_infraspecific_phrase() {
+    let parse = |author: &str| {
+        let name = format!("Acacia mutabilis {author} subsp. Young River (G.F.Craig 2052)");
+        let n = nameparser::parse_name(&name, None, None, None).expect("a name");
+        assert_eq!(n.rank, Rank::Subspecies, "{name}");
+        assert_eq!(n.specific_epithet.as_deref(), Some("mutabilis"), "{name}");
+        assert_eq!(n.infraspecific_epithet, None, "{name}");
+        assert_eq!(
+            n.phrase.as_deref(),
+            Some("Young River (G.F.Craig 2052)"),
+            "{name}"
+        );
+        assert!(n.combination_authorship.authors.is_empty(), "{name}");
+        let species = n.specific_authorship.expect("a species author");
+        (
+            species.basionym_authorship.authors,
+            species.combination_authorship.authors,
+        )
+    };
+    let team = |authors: &[&str]| authors.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+    assert_eq!(parse("Maslin"), (team(&[]), team(&["Maslin"])));
+    assert_eq!(parse("R.Br."), (team(&[]), team(&["R.Br."])));
+    assert_eq!(parse("(L.) Willd."), (team(&["L."]), team(&["Willd."])));
+    assert_eq!(
+        parse("Maslin & Smith"),
+        (team(&[]), team(&["Maslin", "Smith"]))
+    );
+}
+
+/// `conf.` and `cfr.` are cf., "confer": the first was corrected to the rank marker of a convariety,
+/// the second the epithet.
+#[test]
+fn confer_spelt_otherwise() {
+    for qualifier in ["cf.", "cfr.", "conf."] {
+        assert_name(&format!("Quercus {qualifier} robur L."))
+            .species("Quercus", "robur")
+            .qualifiers(&[(NamePart::Specific, "cf.")])
+            .comb_authors(None, &["L."])
+            .type_(NameType::Informal)
+            .nothing_else();
+    }
+}
+
+/// The qualifier is the one written, also in a name with an epithet `affinis`: `cf.` became `aff.`
+#[test]
+fn a_qualifier_in_a_name_with_affinis() {
+    for qualifier in ["cf.", "aff."] {
+        assert_name(&format!("Protium giganteum Engl. {qualifier} var. affine"))
+            .infra_species("Protium", "giganteum", Rank::Variety, "affine")
+            .qualifiers(&[(NamePart::Infraspecific, qualifier)])
+            .specific_authors(None, &["Engl."])
+            .type_(NameType::Informal)
+            .nothing_else();
+    }
+}
+
+#[test]
+fn a_new_species_without_a_name() {
+    // "Sp." was its genus, or "nov." its author
+    for s in [
+        "Sp. nov.",
+        "sp. nov.",
+        "sp. n.",
+        "n. sp.",
+        "n. sp. 2",
+        "subsp. nov.",
+        "sp. nov. 1163",
+    ] {
+        assert_unparsable(s, NameType::Placeholder);
+    }
+}
+
+#[test]
+fn undetermined_is_no_epithet() {
+    // as "Aus indet."
+    let undet = nameparser::parse_name("Aus undet.", None, None, None).expect("parses");
+    let indet = nameparser::parse_name("Aus indet.", None, None, None).expect("parses");
+    assert_eq!(undet, indet);
+    assert_eq!(undet.type_, NameType::Informal);
+    assert_eq!(undet.specific_epithet, None);
+}
+
+/// `sp. indet.` says no more than `sp.`: the name was rejected as a placeholder, and the genus lost.
+#[test]
+fn an_undetermined_taxon_labelled_twice() {
+    for (twice, once) in [
+        ("Chironomus sp. indet.", "Chironomus sp."),
+        ("Chironomus sp. indet. 3", "Chironomus sp. 3"),
+        ("Carabus auratus ssp. indet.", "Carabus auratus ssp."),
+    ] {
+        assert_eq!(
+            nameparser::parse_name(twice, None, None, None).expect(twice),
+            nameparser::parse_name(once, None, None, None).expect(once),
+        );
+    }
+    assert_eq!(
+        nameparser::parse_name("Carabus (Carabus) indet.", None, None, None)
+            .expect("parses")
+            .type_,
+        NameType::Informal
+    );
+    // as "Bacillus sp. unidentified" (#185)
+    assert_placeholder("Bacillus sp. uncultured")
+        .taxon("Bacillus")
+        .taxon_rank(Rank::Unranked)
+        .rank(Rank::Unranked)
+        .phrase("sp. uncultured")
+        .nothing_else();
 }

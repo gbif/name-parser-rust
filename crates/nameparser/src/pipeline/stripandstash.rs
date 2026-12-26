@@ -35,8 +35,8 @@
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
-use fancy_regex::Regex as FancyRegex;
-use regex::Regex;
+use crate::rx::FancyRegex;
+use crate::rx::Regex;
 
 use crate::model::{warnings, NamePart, NameType, NomCode, ParsedName, Rank};
 use crate::pipeline::in_citation;
@@ -54,15 +54,23 @@ use unicode_normalization::UnicodeNormalization;
 /// doc.
 pub(crate) fn run(ctx: &mut ParseContext) {
     let mut s = ctx.working.clone();
+    s = repair_letter_epithet(s);
+    s = repair_citation_shapes(ctx, s);
     s = stash_trailing_identifier(ctx, s);
     s = close_bracket_after_year(ctx, s);
     s = repair_colon_diacritics(ctx, s);
     s = flag_uncertain_authorship(ctx, s);
+    s = strip_glued_classification(ctx, s);
+    s = lower_capitalised_rank(s);
+    s = keep_lowest_infrageneric(ctx, s);
     s = extract_generic_author(ctx, s);
+    s = unquote_candidatus(s);
     s = strip_quoted_monomial(ctx, s);
     s = apply_missing_genus_placeholder(ctx, s);
+    s = normalise_spelt_out_markers(s);
     s = strip_leading_genus_qualifier(ctx, s);
     s = strip_bracketed_genus_doubt(ctx, s);
+    s = qualify_bracketed_doubt(ctx, s);
     s = strip_shouted_vernacular(ctx, s);
     s = stash_family_designation(ctx, s);
     s = stash_genus_designation(ctx, s);
@@ -70,7 +78,10 @@ pub(crate) fn run(ctx: &mut ParseContext) {
     s = strip_rank_lineage(ctx, s);
     s = strip_leading_species_label(ctx, s);
     s = strip_repeated_shouted_epithet(ctx, s);
+    s = strip_apomict_prefix(&mut ctx.name, s);
+    s = strip_species_rank(ctx, s);
     s = lower_capitalised_epithet(ctx, s);
+    s = lower_capitalised_infraspecific_epithet(ctx, s);
     s = correct_misspelt_rank_marker(s);
     s = strip_stray_qmark_after_marker(s);
     s = strip_infra_rank_letters(ctx, s);
@@ -91,6 +102,7 @@ pub(crate) fn run(ctx: &mut ParseContext) {
     s = stash_bracketed_rank_note(ctx, s);
     s = split_glued_year(ctx, s);
     s = strip_strain_designation(ctx, s);
+    s = stash_physiological_race(ctx, s);
     s = stash_trailing_rank_marker_code(ctx, s);
     s = stash_organism_label_tail(ctx, s);
     s = stash_trailing_strain_code(ctx, s);
@@ -104,6 +116,7 @@ pub(crate) fn run(ctx: &mut ParseContext) {
     s = split_underscore_binomial(s);
     s = GLUED_ABBREVIATED_AUTHOR.replace(&s, "$1 $2$3").into_owned();
     s = strip_imprint_years(ctx, s);
+    s = settle_ex_citation(ctx, s);
     s = strip_null_between_epithets(ctx, s);
     s = normalise_hyphens(ctx, s);
     s = split_hyphen_glued_author(ctx, s);
@@ -129,7 +142,6 @@ pub(crate) fn run(ctx: &mut ParseContext) {
     s = normalise_cultivar_spelling(ctx, s);
     s = strip_cultivar_group_grex(ctx, s);
     s = lower_shouted_qualifier(s);
-    s = normalise_spelt_out_markers(s);
     s = strip_rank_nova(ctx, s);
     s = strip_quoted_attributed_author(s);
     s = unquote_manuscript_epithet(s);
@@ -141,6 +153,8 @@ pub(crate) fn run(ctx: &mut ParseContext) {
     s = strip_sic_and_corrig(ctx, s);
     s = stash_synonym_bracket(ctx, s);
     s = strip_quoted_spelling_variant(ctx, s);
+    s = unbracket_nova_note(s);
+    s = strip_status_notes(ctx, s);
     s = strip_bracketed_nom_note(ctx, s);
     s = strip_nom_note(ctx, s);
     s = strip_not_validly_published(ctx, s);
@@ -163,6 +177,8 @@ pub(crate) fn run(ctx: &mut ParseContext) {
     s = strip_sensu_lato_remainder(ctx, s);
     s = strip_sensu_stricto_ss(ctx, s);
     s = strip_tax_note(ctx, s);
+    // again before the note: "L. p.p. non Mill."
+    s = strip_pro_parte(ctx, s);
     s = strip_aggregate_suffix(ctx, s);
     s = strip_published_page(ctx, s);
     s = strip_in_press(ctx, s);
@@ -338,10 +354,11 @@ fn flag_uncertain_authorship(ctx: &mut ParseContext, mut s: String) -> String {
 /// group(1)=genus, group(2)=author span (optional parenthesised basionym + combination
 /// author words), group(3)=marker + sectional epithet. Rust-only: the genus may carry its hybrid
 /// sign ("XAgroelymus Lapage sect. Agroelinelymus"), where Java lost the author, and the marker its
-/// notho prefix ("Aconitum W. Mucher nothosect. Acopellus").
+/// notho prefix ("Aconitum W. Mucher nothosect. Acopellus"), and the section may have an author of
+/// its own ("Rosa L. subg. Caninae DC.").
 static INFRAGEN_AUTHOR_BEFORE_MARKER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"^((?:[×xX]\s?)?\p{Lu}[\p{Ll}]+)\s+((?:\(\s*[^()]*\)\s*)?\p{Lu}[\p{L}.'\-]*(?:\s+\p{Lu}[\p{L}.'\-]*)*)\s+((?:notho)?(?:subg|subgen|subgenus|sect|subsect|supersect|ser|subser|superser|divisio|div|tr|subtr|unr)\.?\s+\p{Lu}[\p{Ll}]+)$",
+        r"^((?:[×xX]\s?)?\p{Lu}[\p{Ll}]+)\s+((?:\(\s*[^()]*\)\s*)?\p{Lu}[\p{L}.'\-]*(?:\s+\p{Lu}[\p{L}.'\-]*)*)\s+((?:notho|n)?(?:subg|subgen|subgenus|sect|sectio|section|subsect|subsectio|subsection|supersect|ser|series|subser|subseries|superser|divisio|div|tr|subtr|unr)\.?\s+\p{Lu}[\p{Ll}]+(?:\s+[(\p{Lu}].*)?)$",
     )
     .unwrap()
 });
@@ -369,6 +386,151 @@ fn extract_generic_author(ctx: &mut ParseContext, s: String) -> String {
 
 // ---- Step 3: stripQuotedMonomial ----
 
+/// An epithet opening with the letter a mark on the wing or shell has the shape of, written without
+/// its hyphen: `Xestia c nigrum`, `Curculio c.album`, `Agrotis c.-nigrum`, `Papilio C album` (ICZN
+/// Art. 32.5.2.4.3 has `c-album`). Group 1 the genus and its subgenus, group 2 the letter, group 3
+/// what separates it, group 4 the word, group 5 what follows.
+static LETTER_EPITHET: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\p{Lu}(?:\p{Ll}[\p{Ll}\-]+|\p{Ll}{0,3}\.)(?:(?-u:\s+)\(\p{Lu}\p{Ll}+\))?(?-u:\s+))([A-Za-z])(\.(?-u:\s*)-?|(?-u:\s+)|-(?-u:\s+))(\p{Ll}{4,})((?:[\s,(].*)?)$").unwrap()
+});
+
+/// The second part of most of those epithets, a colour or the mark itself.
+static LETTER_EPITHET_COLOUR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:alb|nigr|atr|aure|aurat|argente|flav|rubr|rufe?|gris|fusc|fulv|graec|brunne|lute|cinere|purpure|viride?|notat|signat|insignit|inscript|punct|macul|liter|litter|duple)(?:um|us|a|os?um|os?us|os?a|is|e|x|at[ua][ms]?|ata)$").unwrap()
+});
+
+/// Puts the hyphen of a [`LETTER_EPITHET`] back. The letter was the epithet, `nigrum` an infraspecific
+/// one or the author. Only before a colour or a mark that does not begin with the letter: in lists of
+/// subspecies it is the species epithet cut short, `Corvus c. cornix`, `Passer d domesticus`, and what
+/// follows the infraspecific epithet, which was read as the author. Not `f. alba`, a form, nor `x`, a
+/// hybrid sign. Rust-only.
+fn repair_letter_epithet(s: String) -> String {
+    let Some(caps) = LETTER_EPITHET.captures(&s) else {
+        return s;
+    };
+    let (genus, letter, word) = (&caps[1], &caps[2], &caps[4]);
+    let dotted = caps[3].starts_with('.');
+    let tail = caps.get(5).map_or("", |m| m.as_str());
+    let small = letter.to_lowercase();
+    if small == "x" || small == "f" {
+        return s;
+    }
+    let rank = dotted && matches!(small.as_str(), "a" | "b" | "m" | "v" | "s" | "t");
+    if !rank && !word.starts_with(&small) && LETTER_EPITHET_COLOUR.is_match(word) {
+        return format!("{genus}{small}-{word}{tail}");
+    }
+    let no_epithet = token::is_particle(word)
+        || is_rank_marker_word(word)
+        || MISSING_GENUS_NOTE_KEYWORD.is_match(word)
+        || matches!(
+            word,
+            "strain"
+                | "isolate"
+                | "clone"
+                | "type"
+                | "group"
+                | "complex"
+                | "species"
+                | "clade"
+                | "lineage"
+                | "race"
+                | "auctorum"
+                | "form"
+                | "morph"
+                | "comb"
+                | "nomen"
+                | "name"
+                | "stat"
+                | "status"
+                | "parte"
+                | "lato"
+                | "stricto"
+                | "strictu"
+                | "ampl"
+                | "litt"
+                | "litteris"
+                | "genus"
+        );
+    if letter != small || no_epithet || caps[3].ends_with('-') {
+        return s;
+    }
+    format!("{genus}{small} infrasp. {word}{tail}")
+}
+
+/// `ap.` for `apud` between two authors: `Maxim. ap. Syr.`.
+static APUD_ABBREVIATED: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"([\p{L}\d.)])(?-u:\s+)ap\.(?-u:\s+)(\p{Lu})").unwrap());
+
+/// The date a database keeps for the year, written behind the authorship: `(Herz, 1903), 1903-01-01`.
+/// Group 1 is the name with its authorship, group 2 the year of the date.
+static EXPORTED_DATE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(.*\p{L}.*?),?(?-u:\s+)((?-u:\d{4}))-(?-u:\d{2})-(?-u:\d{2})$").unwrap()
+});
+
+/// A semicolon for the comma before a rank marker: `Abies alba; var. alpina`.
+static SEMICOLON_BEFORE_MARKER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(\p{Ll});(?-u:\s*)((?:subsp|ssp|var|subvar|f|forma)\.(?-u:\s*)\p{Ll})").unwrap()
+});
+
+/// A question mark before the year: `Smith, ?1978`.
+static QMARK_BEFORE_YEAR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"([\p{L}.)],?(?-u:\s+))\?(?-u:\s*)((?-u:\d{4}))(?-u:\b)").unwrap()
+});
+
+/// Four small shapes of an authorship: [`APUD_ABBREVIATED`], glued into the author before;
+/// [`EXPORTED_DATE`], one more year or an imprint year; [`SEMICOLON_BEFORE_MARKER`], the marker being
+/// read as an author; and [`QMARK_BEFORE_YEAR`], which lost its doubt where `1978?` keeps it. Rust-only.
+fn repair_citation_shapes(_ctx: &mut ParseContext, mut s: String) -> String {
+    if s.contains(" ap. ") {
+        s = APUD_ABBREVIATED.replace_all(&s, "$1 apud $2").into_owned();
+    }
+    if s.contains(';') {
+        s = SEMICOLON_BEFORE_MARKER.replace(&s, "$1 $2").into_owned();
+    }
+    if s.contains('?') {
+        s = QMARK_BEFORE_YEAR.replace(&s, "$1$2?").into_owned();
+    }
+    if let Some(caps) = EXPORTED_DATE.captures(&s) {
+        if caps[1].contains(&caps[2]) {
+            return caps[1].to_string();
+        }
+    }
+    s
+}
+
+/// The rank of the name put before its author in the authorship column: `Aegeria` + `gen. Fabricius,
+/// 1807`.
+static LEADING_RANK_LABEL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?-u:\s*)(gen|sp|spec|ssp|subsp|fam|ord|trib)\.(?-u:\s+)(\(?\p{Lu}\p{Ll}.*)$")
+        .unwrap()
+});
+
+/// See [`LEADING_RANK_LABEL`]: it was part of the author, `gen.Fabricius`. It tells the rank of a
+/// uninomial that has none yet, as it does on the name string. Rust-only.
+fn strip_leading_rank_label(ctx: &mut ParseContext, s: String) -> String {
+    let Some(caps) = LEADING_RANK_LABEL.captures(&s) else {
+        return s;
+    };
+    if ctx.name.rank == Rank::Unranked && ctx.name.uninomial.is_some() {
+        match &caps[1] {
+            "gen" => ctx.name.rank = Rank::Genus,
+            "fam" => ctx.name.rank = Rank::Family,
+            _ => {}
+        }
+    }
+    format!(" {}", &caps[2])
+}
+
+/// A quoted binomial before its authorship, `"Pseudomonas denitrificans" (Christensen, 1903) Bergey et
+/// al., 1923`, as bacteriologists cite a name not validly published. Without the authorship Preflight
+/// takes the quotes off. Group 2 the name, group 3 the authorship.
+static QUOTED_BINOMIAL: LazyLock<FancyRegex> = LazyLock::new(|| {
+    FancyRegex::new(
+        r#"^(['"])\s*(\p{Lu}\p{Ll}+(?:\s+\p{Ll}[\p{Ll}-]+){1,2})\s*\1(\s+[\p{Lu}(].*)$"#,
+    )
+    .unwrap()
+});
+
 /// Java QUOTED_MONOMIAL (StripAndStash.java:162-164):
 /// `^(['"])\s*([\p{Lu}][\p{L}-]+)\s*\1(\s+.+)?$`, `Pattern.UNICODE_CHARACTER_CLASS` -> keep
 /// default Unicode (fancy_regex's own default, so no scoping needed either way). Contains a
@@ -385,6 +547,11 @@ static QUOTED_MONOMIAL: LazyLock<FancyRegex> =
 /// part comes out clean, as ColDP and name matching need it, and only the doubtful flag tells
 /// of the quotes (#190).
 fn strip_quoted_monomial(ctx: &mut ParseContext, s: String) -> String {
+    if s.starts_with(['\'', '"']) {
+        if let Ok(Some(caps)) = QUOTED_BINOMIAL.captures(&s) {
+            return format!("{}{}", &caps[2], &caps[3]);
+        }
+    }
     if let Ok(Some(caps)) = QUOTED_MONOMIAL.captures(&s) {
         ctx.name.doubtful = true;
         let tail = caps.get(3).map(|m| m.as_str()).unwrap_or("");
@@ -433,6 +600,12 @@ fn first_word(s: &str) -> &str {
     }
 }
 
+/// A rank of the family group in lower case opening the name, `tribe Poeae`, `subfamily Harpalinae
+/// Bonelli, 1810`: no epithet with its genus missing. `tribus` only before the name of a tribe.
+static LEADING_FAMILY_GROUP_MARKER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:(?:(?:sub|super)?famil(?:y|ia)|(?:sub|super|infra)?tribe|(?:sub|super|infra)tribus)\s+\p{Lu}|tribus\s+\p{Lu}\p{Ll}+(?:eae|ini)(?-u:\b))").unwrap()
+});
+
 /// Java `StripAndStash.applyMissingGenusPlaceholder` (StripAndStash.java:668-701).
 /// Missing-genus placeholder forms — the user-facing genus is replaced by "?":
 ///   `"denheyeri Eghbalian, …, 2017"`         -> `"? denheyeri Eghbalian, …, 2017"` (+ warning)
@@ -473,6 +646,7 @@ fn apply_missing_genus_placeholder(ctx: &mut ParseContext, s: String) -> String 
         && !MISSING_GENUS_NOTE_KEYWORD.is_match(&s)
         && !token::is_particle(first_word(&s))
         && !matches!(LEADING_INFRAGEN_MARKER.is_match(&s), Ok(true))
+        && !LEADING_FAMILY_GROUP_MARKER.is_match(&s)
     {
         missing = Some(format!("? {s}"));
         emit_warning = true;
@@ -572,6 +746,57 @@ static BRACKETED_SUBGENUS_DOUBT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(\p{Lu}\p{Ll}+)(?-u:\s*)\((?:(?-u:\s*)\?(?-u:\s*)(\p{Lu}\p{Ll}+)(?-u:\s*)\)|(?-u:\s*)(\p{Lu}\p{Ll}+)(?-u:\s*)\?(?-u:\s*)\)|(?-u:\s*)(\p{Lu}\p{Ll}+)(?-u:\s*)\)\?)(?-u:\s*)(\p{Ll}[\p{Ll}\-]+\??(?:(?-u:\s).*)?)$")
         .unwrap()
 });
+
+/// A question mark in brackets after a genus, before its author or at the end, or at the end of a
+/// species name: `Agrion (?) Selys, 1840`, `Agrion virgo (?)`. Group 1 the name, group 2 what follows.
+/// Between an epithet and an author it stands for the unknown author of the basionym, `Tragacantha
+/// leporina (?) Kuntze`.
+static BRACKETED_DOUBT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\p{Lu}\p{Ll}+(?:(?-u:\s+)\(\p{Lu}\p{Ll}+\))?(?:(?-u:\s+)\p{Ll}[\p{Ll}\-]+){0,2})(?-u:\s*)[(\[](?-u:\s*)\?(?-u:\s*)[)\]]((?-u:\s).*)?$").unwrap()
+});
+
+/// An open-nomenclature qualifier inside a subgenus's brackets: `Rubus (cf. Rubus) fruticosus`.
+static QUALIFIED_SUBGENUS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\p{Lu}\p{Ll}+(?-u:\s*)\()(?-u:\s*)(cf|aff|nr)\.?(?-u:\s+)(\p{Lu}\p{Ll}+\)(?:(?-u:\s).*)?)$").unwrap()
+});
+
+/// A question mark between a rank marker and its epithet: `subsp. ?plicatus`, `var. ? rivularis`,
+/// `var. (?) pubescens`. Group 1 what comes before, group 2 the epithet and what follows.
+static DOUBT_AFTER_MARKER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\p{Lu}\p{Ll}+(?-u:\s).*(?-u:\s)(?:subsp|ssp|var|subvar|f|subf|forma)\.?)(?-u:\s*)(?:\?|\(\?\))(?-u:\s*)(\p{Ll}[\p{Ll}\-]{2,}(?:(?-u:\s).*)?)$").unwrap()
+});
+
+/// See [`BRACKETED_DOUBT`], [`QUALIFIED_SUBGENUS`] and [`DOUBT_AFTER_MARKER`]. The bracket was left
+/// unparsed without doubting the name, `cf. Rubus` a basionym author, and `?plicatus` a phrase.
+fn qualify_bracketed_doubt(ctx: &mut ParseContext, s: String) -> String {
+    if let Some(caps) = QUALIFIED_SUBGENUS.captures(&s) {
+        ctx.name
+            .set_epithet_qualifier(NamePart::Infrageneric, &format!("{}.", &caps[2]));
+        ctx.qualified_genus = true;
+        return format!("{}{}", &caps[1], &caps[3]);
+    }
+    if !s.contains('?') {
+        return s;
+    }
+    if let Some(caps) = DOUBT_AFTER_MARKER.captures(&s) {
+        ctx.name.set_epithet_qualifier(NamePart::Infraspecific, "?");
+        ctx.name.doubtful = true;
+        ctx.name.add_warning(warnings::QUESTION_MARKS_REMOVED);
+        ctx.qualified_genus = true;
+        return format!("{} {}", &caps[1], &caps[2]);
+    }
+    if let Some(caps) = BRACKETED_DOUBT.captures(&s) {
+        let rest = caps.get(2).map_or("", |m| m.as_str());
+        let next = first_word(rest.trim_start());
+        let genus = !caps[1].contains(char::is_whitespace);
+        if next.is_empty()
+            || genus && (!next.starts_with(char::is_lowercase) || token::is_particle(next))
+        {
+            return format!("{} ?{rest}", &caps[1]);
+        }
+    }
+    s
+}
 
 /// See [`BRACKETED_GENUS_DOUBT`] and [`BRACKETED_SUBGENUS_DOUBT`]. The bracket made a uninomial and
 /// the epithet its author, or unparsed with a separate authorship; the `?` is now the qualifier of
@@ -777,6 +1002,39 @@ fn strip_rank_lineage(ctx: &mut ParseContext, s: String) -> String {
     }
 }
 
+/// The higher classification between a name and its author, as one museum exports it: `Physa turrita
+/// subterclass Tectipleura A. E. Férussac, 1814`, `Carcinus maenas subsection Heterotremata section
+/// Eubrachyura (Linnaeus, 1758)`. Group 1 the name, group 2 the classification, group 3 the author.
+/// Behind a genus alone only the ranks no infrageneric name has, or two of them: `Rubus series
+/// Radulae` is one.
+static GLUED_CLASSIFICATION: LazyLock<Regex> = LazyLock::new(|| {
+    const NAME: &str = r"\p{Lu}\p{Ll}+(?:\s+\(\p{Lu}\p{Ll}+\))?";
+    const EPITHETS: &str = r"\s+\p{Ll}[\p{Ll}\-]+(?:\s+\p{Ll}[\p{Ll}\-]+)??(?:\s+(?:subsp|var|f)\.\s+\p{Ll}[\p{Ll}\-]+)?";
+    const HIGH: &str = "higher taxon|subterclass|parvorder|infraphylum|supercohort";
+    const TAXON: &str = r"\s+\p{Lu}\p{Ll}+";
+    const SECOND: &str = r"\s+(?:section|epifamily)\s+\p{Lu}\p{Ll}+";
+    Regex::new(&format!(
+        r"^(?:({NAME}{EPITHETS})(\s+(?:{HIGH}|(?:sub)?section|division){TAXON}(?:{SECOND})?)|({NAME})(\s+(?:(?:{HIGH}){TAXON}(?:{SECOND})?|subsection{TAXON}{SECOND})))(\s.*)?$"
+    ))
+    .unwrap()
+});
+
+/// See [`GLUED_CLASSIFICATION`]: it goes, with a warning. The rank became an epithet and the taxon the
+/// first author.
+fn strip_glued_classification(ctx: &mut ParseContext, s: String) -> String {
+    let Some(caps) = GLUED_CLASSIFICATION.captures(&s) else {
+        return s;
+    };
+    let name = caps.get(1).or(caps.get(3)).map_or("", |m| m.as_str());
+    let taxa = caps.get(2).or(caps.get(4)).map_or("", |m| m.as_str());
+    if is_indet_species_marker(second_word(name)) {
+        return s;
+    }
+    ctx.name
+        .add_warning(&format!("{}{}", warnings::REMOVED_PREFIX, java_trim(taxa)));
+    format!("{name}{}", caps.get(5).map_or("", |m| m.as_str()))
+}
+
 /// A stray species label in front of a binomial or trinomial, `Sp. Abacobius jekelii` /
 /// `spec. Abacobius jekelii` (~900 CLB names): read as is, `Sp` became the uninomial and the name
 /// its author. The label is dropped; a plain binomial head gets the SPECIES rank it announces,
@@ -821,6 +1079,12 @@ static GREEK_MARKER_TEST: LazyLock<Regex> = LazyLock::new(|| {
         r"[\p{Ll}.](?:(?-u:\s*)[\x{03B1}-\x{03C9}\x{237A}]|(?-u:\s+)\x{00DF})(?:(?-u:\s+)|\.(?-u:\s*))\p{Ll}",
     )
     .unwrap()
+});
+
+/// The lookalike `ß` for β as the epithet itself, after its rank marker (group 1): `var. ß`.
+static ESZETT_EPITHET: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"((?-u:\s)(?:var|subvar|f|fo|forma|subsp|ssp)\.?(?-u:\s+))\x{00DF}((?-u:\s)|$)")
+        .unwrap()
 });
 
 /// Java STAR_MARKER_TEST (StripAndStash.java:318-319): `.*\p{Ll}\s+\*+\s+\p{Ll}.*`, no
@@ -878,6 +1142,15 @@ fn strip_stray_qmark_after_marker(s: String) -> String {
         .into_owned()
 }
 
+/// A Greek letter numbering a variety after the author of the species, the usual form of old botanical
+/// works: `Rosa canina L. β dumetorum`, `Rosa canina Smith, 1900 β. dumetorum`. Group 1 what stands
+/// before the letter, group 2 the epithet and what follows. The letter alone went, and the epithet
+/// was left over or became an author, `Smith dumetorum`; it marks an unranked infraspecific name
+/// there as it does right after the epithet (#90).
+static GREEK_LETTER_AFTER_AUTHOR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\p{Lu}\p{Ll}+(?-u:\s+)\p{Ll}[\p{Ll}\-]+(?-u:\s+)[(\p{Lu}](?:.*?[\p{L}.\d)])?)(?-u:\s*),?(?-u:\s+)[\x{03B1}-\x{03C9}](?-u:\.\s*|\s+)(\p{Ll}[\p{Ll}\-]{2,}(?:(?-u:\s).*)?)$").unwrap()
+});
+
 /// Java `StripAndStash.stripInfraRankLetters` (StripAndStash.java:703-717). Strips
 /// Greek-like single-letter rank markers (α, β, …, and the APL-alpha lookalike U+237A) and
 /// informal "***" markers sitting between two lowercase epithets — fungal rank markers
@@ -886,6 +1159,12 @@ fn strip_stray_qmark_after_marker(s: String) -> String {
 /// spot-checked against the Java CLI oracle, which then parses the collapsed three-word
 /// form as a normal trinomial).
 fn strip_infra_rank_letters(_ctx: &mut ParseContext, s: String) -> String {
+    if let Some(caps) = GREEK_LETTER_AFTER_AUTHOR.captures(&s) {
+        let last = caps[1].split_whitespace().last().unwrap_or_default();
+        if !is_rank_marker_word(last.trim_end_matches('.')) {
+            return format!("{} infrasp. {}", &caps[1], &caps[2]);
+        }
+    }
     if s.contains('\u{237A}') || GREEK_MARKER_TEST.is_match(&s) || STAR_MARKER_TEST.is_match(&s) {
         let s = fancy_replace_all(&GREEK_MARKER, &s, |caps| format!("{} ", &caps[1]));
         return fancy_replace_all(&STAR_MARKER, &s, |_| " ".to_string());
@@ -901,15 +1180,15 @@ fn strip_infra_rank_letters(_ctx: &mut ParseContext, s: String) -> String {
 /// name and a trailing epithet.
 static LETTER_SUBDIVISION_MARKER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"^(\p{Lu}[\p{Ll}-]+\s+[\p{Ll}][\p{Ll}-]+(?:\s+\p{Lu}[\p{Ll}]*\.?)*)\s+((?:[a-z]\.){1,3}[a-z]?)\s+([\p{Ll}][\p{Ll}-]{2,})\s*$",
+        r"^(\p{Lu}[\p{Ll}-]+\s+[\p{Ll}][\p{Ll}-]+(?:\s+\p{Lu}[\p{Ll}]*\.?)*)\s+((?:[a-z]\.){1,3}[a-z]?)\s+([\p{Ll}][\p{Ll}-]{2,})(\s+[\p{Lu}(].*)?\s*$",
     )
     .unwrap()
 });
 
 /// Java `RankMarkers.LETTER_SUBDIVISION` (RankMarkers.java:21): the synthetic single-token
 /// marker `StripAndStash` substitutes for informal letter-based species subdivisions, so
-/// the rank-marker machinery treats the trailing epithet as an
-/// infraspecific of the unmappable rank `Rank::Other`. Never appears in user input.
+/// the rank-marker machinery treats the trailing epithet as an infraspecific one of unknown
+/// rank, `Rank::InfraspecificName`. Never appears in user input.
 const LETTER_SUBDIVISION: &str = "infrasubdivision";
 
 /// Java `RankMarkers.matchInfraspecific(String) != null` — MINIMAL existence-only port.
@@ -989,7 +1268,7 @@ fn is_known_infraspecific_marker(word: &str) -> bool {
 /// ("f." = forma), in which case the input is left alone for the normal rank-marker path.
 /// Any abbreviated author before the marker is left in place (dropped by the mid-name-author
 /// logic downstream — not this step's concern). Both branches spot-checked against the Java
-/// CLI oracle: "Graphis scripta L. a.b pulverulenta" comes back `rank=OTHER` (rewritten),
+/// CLI oracle: "Graphis scripta L. a.b pulverulenta" is rewritten (Java ranked it OTHER),
 /// "Graphis scripta L. f. pulverulenta" comes back `rank=FORM` (left alone).
 fn normalise_letter_subdivision_marker(_ctx: &mut ParseContext, s: String) -> String {
     if let Some(caps) = LETTER_SUBDIVISION_MARKER.captures(&s) {
@@ -1007,7 +1286,18 @@ fn normalise_letter_subdivision_marker(_ctx: &mut ParseContext, s: String) -> St
         if !real_marker {
             let g1 = caps.get(1).unwrap().as_str();
             let g3 = caps.get(3).unwrap().as_str();
-            return format!("{g1} {LETTER_SUBDIVISION} {g3}");
+            let author = caps.get(4).map_or("", |m| m.as_str());
+            // "v." is a variety, as Java's RankUtils has it; "v. der" opens an author, and "s.l.
+            // sensu" a note
+            if token::is_particle(g3) || MISSING_GENUS_NOTE_KEYWORD.is_match(g3) {
+                return s;
+            }
+            let marker = if marker == "v." {
+                "var."
+            } else {
+                LETTER_SUBDIVISION
+            };
+            return format!("{g1} {marker} {g3}{author}");
         }
     }
     s
@@ -1070,26 +1360,42 @@ static LOST_LETTER_WORD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\p{L}[\p{L}?\x{FFFD}]*[?\x{FFFD}][\p{L}?\x{FFFD}]*\p{L}").unwrap()
 });
 
+/// A double surname with a `?` for the last letter of its first part, and perhaps of the second:
+/// `Petrovi?-Obradovi?`.
+static LOST_LETTER_BEFORE_HYPHEN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\p{Lu}[\p{L}?]*\p{Ll}\?-\p{Lu}[\p{L}?]*").unwrap());
+
 /// The words of `s` that [`repair_question_mark_in_word`] glues, as (glued, verbatim). A broken
 /// encoding put the `?` or U+FFFD in place of a letter, so the verbatim spelling is the truer one
 /// for an author: `(S?rensen, 1873)` is no author Srensen (#104).
 pub(crate) fn lost_letter_words(s: &str) -> Vec<(String, String)> {
     let s = repair_lost_apostrophe(None, s.to_string());
-    LOST_LETTER_WORD
+    let mut words: Vec<(String, String)> = LOST_LETTER_BEFORE_HYPHEN
+        .find_iter(&s)
+        .map(|m| (m.as_str().replace('?', ""), m.as_str().to_string()))
+        .collect();
+    let s = LOST_LETTER_BEFORE_HYPHEN.replace_all(&s, "");
+    let glued = LOST_LETTER_WORD
         .find_iter(&s)
         .map(|m| m.as_str())
         .filter(|w| LETTER_QMARK_LETTER.is_match(w) || LETTER_FFFD_LETTER.is_match(w))
         .map(|w| {
             let glued = remove_qmarks_between_letters(remove_replacement_characters(w.to_string()));
             (glued, w.to_string())
-        })
-        .collect()
+        });
+    words.extend(glued);
+    words
 }
 
 /// Removes every "?" between two letters. Matches of [`QMARK_BETWEEN_LETTERS`] share their letters
 /// ("D?s?gl."), so one pass leaves every second one — Java's did, and a later step then took the
 /// rest of the word's punctuation with it ("Dsgl").
 fn remove_qmarks_between_letters(mut s: String) -> String {
+    if s.contains("?-") {
+        s = LOST_LETTER_BEFORE_HYPHEN
+            .replace_all(&s, |c: &regex::Captures| c[0].replace('?', ""))
+            .into_owned();
+    }
     while LETTER_QMARK_LETTER.is_match(&s) {
         s = QMARK_BETWEEN_LETTERS.replace_all(&s, "$1$2").into_owned();
     }
@@ -1147,13 +1453,90 @@ fn strip_strain_designation(ctx: &mut ParseContext, s: String) -> String {
         let whole = caps.get(0).unwrap();
         let prefix = java_trim(&s[..whole.start()]).to_string();
         if !prefix.is_empty() && prefix.chars().next().is_some_and(|c| c.is_uppercase()) {
-            ctx.name.phrase = Some(java_trim(&caps[2]).to_string());
             ctx.name.type_ = NameType::Informal;
+            if INFRASPECIFIC_NAME.is_match(&prefix) {
+                ctx.name.phrase = Some(format!("str. {}", java_trim(&caps[2])));
+                return prefix;
+            }
+            ctx.name.phrase = Some(java_trim(&caps[2]).to_string());
             return format!("{prefix} str.");
         }
     }
+    // the same with no quotes
+    if let Some(caps) = NAMED_STRAIN.captures(&s) {
+        let (name, strain) = (&caps[1], &caps[3]);
+        if name.ends_with(" str")
+            || name.ends_with(" strain")
+            || is_indet_species_marker(second_word(name))
+            // no species of its own: "Wolbachia endosymbiont strain TRS of Brugia malayi"
+            || ORGANISM_LABEL_TAIL.is_match(name)
+        {
+            return s;
+        }
+        ctx.name.type_ = NameType::Informal;
+        if INFRASPECIFIC_NAME.is_match(name) {
+            ctx.name.phrase = Some(caps[2].to_string());
+            return name.to_string();
+        }
+        ctx.name.phrase = Some(strain.to_string());
+        return format!("{name} str.");
+    }
     s
 }
+
+/// A bi- or trinomial with no author (group 1) and its strain (group 2), named (group 3): `Bacillus
+/// anthracis str. Ames`, `Escherichia coli strain Nissle 1917`, `Escherichia coli str. K-12 substr.
+/// MG1655`, `Pseudomonas syringae pv. tomato str. DC3000`. All that follows the word is the strain, no
+/// author: a strain is no taxon and has none (ICNP Principle 2).
+static NAMED_STRAIN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        &r#"^((?:Candidatus\s+|Ca\.\s+)?\p{Lu}\p{Ll}+\s+\p{Ll}[\p{Ll}\-]+(?:<INFRA>|\s+\p{Ll}{3,}))\s+((?:str|strain)\.?\s+([^\s'".](?:.*\S)?))\s*$"#
+            .replace("<INFRA>", INFRASPECIFIC_HEAD),
+    )
+    .unwrap()
+});
+
+/// A name (group 1) and the physiological race of a plant pathogen (group 2), as its host cultivars
+/// tell it: `Puccinia graminis f. sp. tritici race 5`, `Fusarium oxysporum f. sp. cubense tropical
+/// race 4`, `Xanthomonas campestris pv. vesicatoria race T3`, `Bremia lactucae (race 5)`, or a stem
+/// rust's five letters, `race TTKSK`. Never an epithet, which is in lower case (`Zygorhynchus
+/// vuilleminii race agamus`).
+static PHYSIOLOGICAL_RACE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^(\p{Lu}\p{Ll}+\s+\p{Ll}[\p{Ll}\-]+(?:\s.*?\S)??)\s+(?:\((RACE)\)|(RACE))$"
+            .replace(
+                "RACE",
+                r"(?:(?:(?:sub)?tropical|physiologic(?:al)?)\s+)?race\s+(?:[A-Z]{0,4}\d[A-Za-z\d.,/\-]*|[A-Z]{1,6})(?:\s+\([A-Z][A-Za-z\d]*\))?",
+            )
+            .as_str(),
+    )
+    .unwrap()
+});
+
+/// Keeps a race as the phrase of the name it belongs to: like a strain it is no taxon the Code
+/// ranks. Its number was lost and the word "race" left unparsed, or taken for an epithet.
+fn stash_physiological_race(ctx: &mut ParseContext, s: String) -> String {
+    let Some(caps) = PHYSIOLOGICAL_RACE.captures(&s) else {
+        return s;
+    };
+    if ctx.name.phrase.is_some() || is_indet_species_marker(second_word(&caps[1])) {
+        return s;
+    }
+    let race = caps.get(2).or(caps.get(3)).unwrap().as_str();
+    ctx.name.phrase = Some(collapse_whitespace(race));
+    ctx.name.type_ = NameType::Informal;
+    caps[1].trim_end_matches(',').to_string()
+}
+
+/// A name with an infraspecific epithet and no author. Its strain is written in the phrase with the
+/// marker, as after a serovar, and the rank stays the name's: the rank STRAIN would take the place
+/// of the epithet.
+static INFRASPECIFIC_NAME: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^(?:Candidatus\s+|Ca\.\s+)?\p{Lu}\p{Ll}+\s+\p{Ll}[\p{Ll}\-]+\s+(?:(?:subsp|ssp|var|pv|bv|biovar|f\.?\s*sp|f|forma)\.?\s+)?\p{Ll}{3,}$",
+    )
+    .unwrap()
+});
 
 // ---- Step 9: stashTrailingStrainCode ----
 
@@ -1196,7 +1579,7 @@ fn strip_strain_designation(ctx: &mut ParseContext, s: String) -> String {
 /// the code became an author and its last digits were left over.
 static TRAILING_STRAIN_CODE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        &r"^((?:Candidatus\s+)?\[?[\p{Lu}][\p{Ll}]+\]?\s+(?:(?:cf|aff|nr|near)\.?\s+)?[\p{Ll}]+<INFRA>)\s+((?:<LABEL>\s+)?(?:[dr]?RNA[a-zA-Z0-9_\-]*|[\p{Lu}][\p{L}\d:/_.\-]*\d(?:[\p{L}\d_\-:/.]*[\p{L}\d_\-:/])?|[\p{Lu}][\p{Lu}\d]*_[\p{Lu}\d_]*[\p{Lu}\d]|\d(?:[\p{L}\d_:/.\-]*[\p{L}\d])?))\.?\s*$"
+        &r"^((?:Candidatus\s+)?\[?[\p{Lu}][\p{Ll}]+\]?\s+(?:(?:cf|aff|nr|near)\.?\s+)?[\p{Ll}]+<INFRA>)\s+((?:<LABEL>\s+)?(?:[dr]?RNA[a-zA-Z0-9_\-]*|[\p{Lu}][\p{L}\d:/_.\-]*\d(?:[\p{L}\d_\-:/.]*[\p{L}\d_\-:/])?|[\p{Lu}][\p{Lu}\d]*_[\p{Lu}\d_]*[\p{Lu}\d]|\d(?:[\p{L}\d_:/.\-]*[\p{L}\d])?)(?:\s+substr\.?\s+\S+)?)\.?\s*$"
             .replace("<INFRA>", INFRASPECIFIC_HEAD)
             .replace("<LABEL>", CODE_LABEL),
     )
@@ -1207,7 +1590,7 @@ static TRAILING_STRAIN_CODE: LazyLock<Regex> = LazyLock::new(|| {
 /// `clone CK051`, `isolate Kol-2`, `ectomycorrhiza V24`. Read as is, the word became an
 /// infraspecific epithet and the code its author.
 const CODE_LABEL: &str =
-    "(?:spore|type|clone|isolate|ectomycorrhiza|morphotype|ecotype|phylotype|genotype)";
+    "(?:spore|type|clone|isolate|ectomycorrhiza|morphotype|ecotype|phylotype|genotype|serogroup)";
 
 /// An abbreviated author glued to a year by a full stop, `Mill.1768`: no code, see
 /// [`TRAILING_STRAIN_CODE`].
@@ -1225,7 +1608,7 @@ static GLUED_EPITHET_CODE: LazyLock<Regex> = LazyLock::new(|| {
 /// (#174), where the code became an author. Not a serovar, whose own step keeps what follows it
 /// (`strip_serovar_serotype`), nor a strain, which is the designation itself.
 const INFRASPECIFIC_HEAD: &str =
-    r"(?:\s+(?:subsp|ssp|var|pv|bv|biovar|f|forma)\.?\s+\p{Ll}[\p{Ll}\-]+)?";
+    r"(?:\s+(?:subsp|ssp|var|pv|bv|biovar|f\.?\s*sp|f|forma)\.?\s+\p{Ll}[\p{Ll}\-]+)?";
 
 /// Replaces Java DIGITS_ONLY (StripAndStash.java:357) as the guard on
 /// [`stash_trailing_strain_code`]. Java's `\d+` was provably unreachable there (both of its code
@@ -1435,15 +1818,16 @@ fn stash_bracketed_annotation(ctx: &mut ParseContext, s: String) -> String {
 
 /// A uninomial and the rest of a numbered label of an unnamed group: `Spirochaeta 2`, `Phakellia
 /// 508 (Qld Mus.)`, `Barea Subgroup 4`, `Acinetobacter genomosp. 3`, `Nostoc SAG 60.79`,
-/// `Acidobacteriaceae (Subgroup 1)`. Group 1 is the uninomial, group 2 the label.
-static NUMBERED_UNINOMIAL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^((?:Candidatus(?-u:\s+))?\p{Lu}\p{Ll}+)(?-u:\s+)(\S.*?)(?-u:\s*)$").unwrap()
-});
+/// `Acidobacteriaceae (Subgroup 1)`. Group 1 is the uninomial, group 2 where the label begins.
+static NUMBERED_UNINOMIAL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^((?:Candidatus(?-u:\s+))?\p{Lu}\p{Ll}+)(?-u:\s+)(\S)").unwrap());
 
 /// A capitalised word holding a digit, all that follows a uninomial: an interim code, no author,
-/// `Actia Janzen05`, `Eois BioLep24`, `Priscula Dup9`, `Priscula Ven02/80-085` (#213).
-static UNINOMIAL_CODE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\p{Lu}\p{L}*\d[\p{L}\d_:/.\-]*$").unwrap());
+/// `Actia Janzen05`, `Eois BioLep24`, `Priscula Dup9`, `Priscula Ven02/80-085` (#213). Or one in lower
+/// case after capitals, `Pheidole SS yel01`.
+static UNINOMIAL_CODE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:\p{Lu}{2,4}(?-u:\s+)\p{Ll}+\d+|\p{Lu}\p{L}*\d[\p{L}\d_:/.\-]*)$").unwrap()
+});
 
 /// A number or a code that leads with a digit, as [`TRAILING_STRAIN_CODE`]'s third alternative.
 const LABEL_CODE: &str = r"\d(?:[\p{L}\d_:/.\-]*[\p{L}\d])?";
@@ -1490,10 +1874,17 @@ static SPECIES_GROUP_WORD: LazyLock<Regex> = LazyLock::new(|| {
 /// number that is a plausible year stays the year of an authorship (`Azotobacter 1901`), and a
 /// numeral epithet stays an epithet (`Leptura 4pustulata`, `Cerambyx 4-Maculatus`).
 fn stash_numbered_uninomial(ctx: &mut ParseContext, s: String) -> String {
+    // every label below has a digit, which few names do, while nearly all have the shape
+    if !s.contains(char::is_numeric) {
+        return s;
+    }
     let Some(caps) = NUMBERED_UNINOMIAL.captures(&s) else {
         return s;
     };
-    let label = caps.get(2).unwrap().as_str();
+    let label = s[caps.get(2).unwrap().start()..].trim_ascii_end();
+    if label.contains('\n') {
+        return s;
+    }
     if UNINOMIAL_CODE.is_match(label) {
         ctx.name.phrase = Some(label.to_string());
         ctx.name.type_ = NameType::Informal;
@@ -1558,7 +1949,7 @@ static TRAILING_QUALIFIER: LazyLock<Regex> = LazyLock::new(|| {
 /// cf. var. giganteum`, `Swartzia flaemingii Raddi cf. flaemingii` (#214). The groups: the name up
 /// to the qualifier, its species epithet, the rest, a rank marker, the infraspecific epithet.
 static QUALIFIER_AFTER_AUTHOR: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(\p{Lu}\p{Ll}+(?-u:\s+)(\p{Ll}[\p{Ll}\-]+)(?-u:\s+)[\p{Lu}(].*?)(?-u:\s+)(?:cf|aff)\.?(?-u:\s+)(((?:var|subsp|ssp|f|fo|forma)\.?(?-u:\s+))?(\p{Ll}[\p{Ll}\-]+).*)$").unwrap()
+    Regex::new(r"^(\p{Lu}\p{Ll}+(?-u:\s+)(\p{Ll}[\p{Ll}\-]+)(?-u:\s+)[\p{Lu}(].*?)(?-u:\s+)(cf|aff)\.?(?-u:\s+)(((?:var|subsp|ssp|f|fo|forma)\.?(?-u:\s+))?(\p{Ll}[\p{Ll}\-]+).*)$").unwrap()
 });
 /// `vel aff.` or `vel cf.` behind a name, "this or one close to it": `Garcinia riparia vel aff.`,
 /// `Pisonia macrocarpa Miranda vel aff.`, `Dalbergia densa var. australis vel aff.`. The `vel` was
@@ -1617,23 +2008,16 @@ fn stash_misplaced_qualifier(ctx: &mut ParseContext, s: String) -> String {
     if let Some(caps) = QUALIFIER_AFTER_AUTHOR.captures(&s) {
         if !NO_QUALIFIED_EPITHET.contains(&&caps[2])
             && !caps[1].contains('[')
-            && (caps.get(4).is_some() || caps[5] == caps[2])
+            && (caps.get(5).is_some() || caps[6] == caps[2])
         {
-            ctx.pending_qualifier = Some(
-                if caps[0].contains(" aff") {
-                    "aff."
-                } else {
-                    "cf."
-                }
-                .to_string(),
-            );
+            ctx.pending_qualifier = Some(format!("{}.", &caps[3]));
             // an autonym with no marker is one of no rank we could tell
-            let marker = if caps.get(4).is_some() {
+            let marker = if caps.get(5).is_some() {
                 ""
             } else {
                 "infrasp. "
             };
-            return format!("{} {marker}{}", &caps[1], &caps[3]);
+            return format!("{} {marker}{}", &caps[1], &caps[4]);
         }
     }
     s
@@ -1722,7 +2106,7 @@ static GLUED_YEAR_AUTHORSHIP: LazyLock<Regex> = LazyLock::new(|| {
 /// See [`GLUED_YEAR`].
 fn split_glued_year(_ctx: &mut ParseContext, s: String) -> String {
     GLUED_YEAR
-        .replace_all(&s, |caps: &regex::Captures| {
+        .replace_all(&s, |caps: &crate::rx::Captures| {
             // an isolate's name after an organism label: `Cyanobacteria bacterium Shimoda2014`
             if matches!(
                 caps[1].trim_start_matches('(').trim(),
@@ -1753,7 +2137,7 @@ static PIPE_BETWEEN_AUTHORS: LazyLock<Regex> =
 /// See [`PIPE_BETWEEN_AUTHORS`].
 fn pipe_to_ampersand(_ctx: &mut ParseContext, s: String) -> String {
     PIPE_BETWEEN_AUTHORS
-        .replace_all(&s, |caps: &regex::Captures| {
+        .replace_all(&s, |caps: &crate::rx::Captures| {
             if caps.get(0).unwrap().start() == 0 {
                 caps[0].to_string()
             } else {
@@ -1772,8 +2156,17 @@ static GLUED_PARTICLE: LazyLock<Regex> = LazyLock::new(|| {
 
 /// See [`GLUED_PARTICLE`].
 fn split_glued_particle(_ctx: &mut ParseContext, s: String) -> String {
+    let s = GLUED_PARTICLES.replace_all(&s, "${1}van $2 $3");
+    let s = GLUED_D.replace_all(&s, "${1}d'$2");
     GLUED_PARTICLE.replace_all(&s, "$1$2 $3").into_owned()
 }
+
+/// Two particles glued to each other and the surname, `vanderHoeven`.
+static GLUED_PARTICLES: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"([\s(,&])van(der|den|de)(\p{Lu}\p{Ll})").unwrap());
+/// A French `d'` that lost its apostrophe, `dOrbigny, 1850`.
+static GLUED_D: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"([\s(,&])d([AEIOUHÉ]\p{Ll}{2})").unwrap());
 
 /// A note glued to the dot of the abbreviated author before it, `Arenaria ciliata L.s.l.`,
 /// `Viola montana L.s.str.`, `Placynthium pulvinatum Øvst.ined`, `Cortinarius suillus Fr.s.s. Lange`
@@ -1945,8 +2338,9 @@ fn rank_of_marker(w: &str) -> Option<Rank> {
 /// the standalone `NameType::Identifier` path in `preflight` (shared `culture_collections` list).
 static TRAILING_CULTURE_ACCESSION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(
-        r"^([\p{{Lu}}][\p{{Ll}}]+[ ]+[\p{{Ll}}]+{})[ ]+({}[ :=_\-]*(?:[A-Z]{{1,4}}\-)?[0-9][0-9A-Za-z.:\-]*{})$",
+        r"^([\p{{Lu}}][\p{{Ll}}]+[ ]+[\p{{Ll}}]+{})[ ]+((?:{}[ ]+)?{}[ :=_\-]*(?:[A-Z]{{1,4}}\-)?[0-9][0-9A-Za-z.:\-]*{})$",
         INFRASPECIFIC_HEAD,
+        CODE_LABEL,
         super::culture_collections::acronym_alternation(),
         EQUIVALENT_ACCESSIONS
     ))
@@ -1974,8 +2368,9 @@ fn stash_trailing_culture_accession(ctx: &mut ParseContext, s: String) -> String
 /// name, group 3 the code.
 static TRAILING_ACCESSION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        &r"^((?:Candidatus\s+)?[\p{Lu}][\p{Ll}]+\s+(?:(?:cf|aff|nr|near)\.?\s+)?[\p{Ll}]+<INFRA>)\s+(\p{Lu}{2,}[\p{Lu}\d]*\s+([\p{L}\d][\p{L}\d_\-.:/]*)<EQ>)$"
+        &r"^((?:Candidatus\s+)?[\p{Lu}][\p{Ll}]+\s+(?:(?:cf|aff|nr|near)\.?\s+)?[\p{Ll}]+<INFRA>)\s+((?:<LABEL>\s+)?\p{Lu}{2,}[\p{Lu}\d]*\s+([\p{L}\d][\p{L}\d_\-.:/]*)<EQ>)$"
             .replace("<INFRA>", INFRASPECIFIC_HEAD)
+            .replace("<LABEL>", CODE_LABEL)
             .replace("<EQ>", EQUIVALENT_ACCESSIONS),
     )
     .unwrap()
@@ -2080,7 +2475,14 @@ static IMPRINT_YEAR_QUOTED: LazyLock<Regex> = LazyLock::new(|| {
 /// `IMPRINT_YEAR_QUOTED` above (the `[-\x{2013}]` en-dash alternative) -> atom-only `\s`/`\d`
 /// scoping, `[-\x{2013}]` left outside any `(?-u:…)` group.
 static IMPRINT_YEAR_KEYWORD: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(?-u:\s*)\((?-u:\s*)(?:imprint|not)(?-u:\s+)((?-u:\d{4})(?:[-\x{2013}](?-u:\d{4}))?)(?-u:\s*)\)(?-u:\s*)\.?(?-u:\s*)$")
+    Regex::new(r"(?i)(?-u:\s*)[\[(](?-u:\s*)(?:imprint|not)(?-u:\s+)((?-u:\d{4})(?:[-\x{2013}](?-u:\d{4}))?)(?-u:\s*)[\])](?-u:\s*)\.?(?-u:\s*)$")
+        .unwrap()
+});
+
+/// An imprint year in quotation marks alone after the year, as ICZN Rec. 22A.2.3 has it too: `Storr,
+/// 1970 "1969"`. Group 1 what comes before, group 2 the imprint year. It was a cultivar.
+static IMPRINT_YEAR_BARE_QUOTED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"^(.*(?-u:\b\d{4}\b))(?-u:\s*),?(?-u:\s*)"((?-u:\d{4}))"(?-u:\s*)\.?(?-u:\s*)$"#)
         .unwrap()
 });
 
@@ -2104,6 +2506,10 @@ fn strip_imprint_years(ctx: &mut ParseContext, mut s: String) -> String {
         ctx.set_pending_imprint_year(&caps[1]);
         s = java_trim(&s[..whole.start()]).to_string();
     }
+    if let Some(caps) = IMPRINT_YEAR_BARE_QUOTED.captures(&s) {
+        ctx.set_pending_imprint_year(&caps[2]);
+        s = caps[1].to_string();
+    }
     if let Some(caps) = IMPRINT_YEAR_KEYWORD.captures(&s) {
         let whole = caps.get(0).unwrap();
         ctx.set_pending_imprint_year(&caps[1]);
@@ -2120,6 +2526,73 @@ fn strip_imprint_years(ctx: &mut ParseContext, mut s: String) -> String {
 }
 
 // ---- Step 11: stripNullBetweenEpithets ----
+
+/// An ex-author in square brackets, `Oken, 1817 [ex Cuvier]`, written in round ones like `Oken, 1817
+/// (ex Cuvier)`.
+static SQUARE_BRACKETED_EX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[(?-u:\s*)(ex\.?(?-u:\s+)\p{Lu}[^\[\]()]*)\]").unwrap());
+
+/// An `ex` citation with a year on both sides: `Vaucher 1803 ex Bornet & Flahault 1888`. Groups 1 and
+/// 2 the authors before the `ex` and their year, 3 and 4 those after it.
+static EX_WITH_TWO_YEARS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(\p{Lu}[^\d()\[\]]*?)((?-u:\s*),?(?-u:\s*)(?-u:\b(?:1[5-9]|20)\d\d))(?-u:\s*),?(?-u:\s+)ex\.?(?-u:\s+)",
+        r"(\p{Lu}[^\d()\[\]]*?)((?-u:\s*),?(?-u:\s*)(?-u:\b(?:1[5-9]|20)\d\d\b))",
+    ))
+    .unwrap()
+});
+
+/// Leaves an `ex` citation one year, that of the authors who published the name; the other became
+/// its imprint year. They are the later ones: Bornet and Flahault, 1888, made Vaucher's name of 1803
+/// available, whose year is named in a warning. Where the first year is the later one the authors stand the other way round, as
+/// bacteriologists cite a revived name, `Palleroni and Holmes 1981 ex Burkholder 1950` (ICNP Rule
+/// 33c). Rust-only.
+fn settle_ex_citation(ctx: &mut ParseContext, s: String) -> String {
+    if !s.contains("ex") {
+        return s;
+    }
+    let s = SQUARE_BRACKETED_EX.replace_all(&s, "($1)").into_owned();
+    let Some(caps) = EX_WITH_TWO_YEARS.captures(&s) else {
+        return s;
+    };
+    let whole = caps.get(0).unwrap();
+    let year = |g: usize| caps[g].trim_start_matches([',', ' ']).to_string();
+    let (first, second) = (year(2), year(4));
+    // the genus and epithets before the first author stay where they are
+    let author = caps.get(1).unwrap();
+    let start = if whole.start() == 0 && s.starts_with(char::is_uppercase) {
+        author.start()
+            + NAME_BEFORE_AUTHOR
+                .find(author.as_str())
+                .map_or(0, |m| m.end())
+    } else {
+        author.start()
+    };
+    let before = &s[start..author.end()];
+    if first > second
+        && before.split_whitespace().any(|w| {
+            w.starts_with(char::is_lowercase)
+                && !matches!(w, "et" | "and" | "al." | "al")
+                && !token::is_particle(w)
+        })
+    {
+        // an infraspecific epithet with its species' author
+        return s;
+    }
+    let (kept, dropped) = if first > second {
+        (format!("{} ex {before}{}", &caps[3], &caps[2]), second)
+    } else {
+        (format!("{before} ex {}{}", &caps[3], &caps[4]), first)
+    };
+    ctx.name
+        .add_warning(&format!("{}{dropped}", warnings::REMOVED_PREFIX));
+    format!("{}{kept}{}", &s[..start], &s[whole.end()..])
+}
+
+/// Genus, subgenus, epithets and rank markers up to the first capital after them.
+static NAME_BEFORE_AUTHOR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^\p{Lu}[\p{Ll}\-]+(?-u:\s+)(?:\(\p{Lu}[\p{Ll}\-]+\)(?-u:\s+))?(?:\p{Ll}[\p{Ll}\-]*\.?(?-u:\s+))*").unwrap()
+});
 
 /// Java NULL_EPITHET_TEST (StripAndStash.java:324-325): `.*[a-z]\s+null\s+[a-z]+.*`, no
 /// flags. Has `\s` (x2), no `\p{...}`, unescaped wildcard `.*` bookends -> only `\s`
@@ -2471,6 +2944,9 @@ static GREEK_LETTER_MARKER: LazyLock<Regex> = LazyLock::new(|| {
 /// gives no rank, the name is an unranked infraspecific one. A letter glued to the epithet,
 /// `var. δmicrophylla`, is left as it was.
 fn normalise_greek_letter_marker(s: String) -> String {
+    if s.contains('\u{DF}') && ESZETT_EPITHET.is_match(&s) {
+        return ESZETT_EPITHET.replace(&s, "${1}β${2}").into_owned();
+    }
     let Some(caps) = GREEK_LETTER_MARKER.captures(&s) else {
         return s;
     };
@@ -2506,7 +2982,7 @@ fn correct_misspelt_rank_marker(s: String) -> String {
     if !s.contains('.') {
         return s;
     }
-    match DOTTED_WORD_BETWEEN_EPITHETS.replace_all(&s, |c: &regex::Captures| {
+    match DOTTED_WORD_BETWEEN_EPITHETS.replace_all(&s, |c: &crate::rx::Captures| {
         // an epithet after it, not a connector or note: "Hieracium recensitum ford. ex Boreau"
         let epithet = &c[4];
         let marker = super::rank_markers::match_misspelt_infraspecific(&c[3]).filter(|_| {
@@ -2714,6 +3190,183 @@ fn normalise_stirps_marker(s: String) -> String {
     }
 }
 
+/// An infraspecific rank with a capital before an epithet: `mexicana Var. interrupta`, `robur Forma
+/// fastigiata`. Not `F.`, `M.`, `V.` and the like, which are initials.
+static CAPITALISED_INFRASPECIFIC: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?-u:\s)(Subsp|Subspecies|Ssp|Var|Varietas|Variety|Subvar|Forma)(?:\.(?-u:\s*)|(?-u:\s+))\p{Ll}[\p{Ll}\-]{2}",
+    )
+    .unwrap()
+});
+
+/// An infrageneric rank with a capital after the genus, its author or its subgenus, before an
+/// epithet: `Rosa Sect. Caninae`, `Anopheles (Cellia) Series Pyretophorus`. Not `Ser.`, the botanist
+/// Seringe.
+static CAPITALISED_INFRAGENERIC: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^\p{Lu}\p{Ll}+(?-u:\s+)(?:\(\p{Lu}\p{Ll}+\)(?-u:\s+)|\p{Lu}[\p{Ll}.]*(?-u:\s+))?(Subg|Subgen|Subgenus|Sect|Sectio|Section|Subsect|Subsectio|Subsection|Series|Subser|Subseries)(?:\.(?-u:\s*)|(?-u:\s+))\p{Lu}\p{Ll}{2}",
+    )
+    .unwrap()
+});
+
+/// A name all in capitals up to a rank or qualifier (group 2), with its species epithet if any
+/// (group 1), and the epithet after the rank (group 3): `QUERCUS ROBUR SUBSP. ROBUR`, `CAREX CF.
+/// FLAVA`.
+static SHOUTED_MARKER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^\p{Lu}{2,}(?-u:\s+)(?:\(\p{Lu}+\)(?-u:\s+))?(?:(\p{Lu}{3,})(?-u:\s))?(?:[^\p{Ll}]*?(?-u:\s))??(SUBSP|SSP|VAR|SUBVAR|FORMA|CF|AFF)(?:\.(?-u:\s*)|(?-u:\s+))(\p{Lu}{3,})(?:(?-u:\s)|$)",
+    )
+    .unwrap()
+});
+
+/// The marker of an unnamed species in capitals: `CAREX SP.`, `CAREX SP. 3`.
+static SHOUTED_SP: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\p{Lu}{2,}(?-u:\s+)(SPP?)\.?(?:(?-u:\s*\d)|$)").unwrap());
+
+/// A rank or qualifier with a capital is put in lower case: read as an author it cut the name off at
+/// the species, `Quercus robur L. Var. fastigiata Lam.` with the author `L.Var.`
+fn lower_capitalised_rank(mut s: String) -> String {
+    // the same number of bytes: these are ASCII letters, the epithet after them any
+    let lower = |s: &mut String, m: std::ops::Range<usize>| {
+        s.replace_range(m.clone(), &s[m].to_ascii_lowercase());
+    };
+    while let Some(m) = CAPITALISED_INFRASPECIFIC
+        .captures(&s)
+        .map(|c| c.get(1).unwrap().range())
+    {
+        lower(&mut s, m);
+    }
+    while let Some(m) = CAPITALISED_INFRAGENERIC
+        .captures(&s)
+        .map(|c| c.get(1).unwrap().range())
+    {
+        lower(&mut s, m);
+    }
+    if let Some(caps) = SHOUTED_MARKER.captures(&s) {
+        // from the end, the length of an epithet may change
+        let parts: Vec<_> = [3, 2, 1]
+            .iter()
+            .filter_map(|&g| caps.get(g).map(|m| m.range()))
+            .collect();
+        for part in parts {
+            let lowered = s[part.clone()].to_lowercase();
+            s.replace_range(part, &lowered);
+        }
+    }
+    if let Some(m) = SHOUTED_SP.captures(&s).map(|c| c.get(1).unwrap().range()) {
+        lower(&mut s, m);
+    }
+    s
+}
+
+/// An infrageneric taxon after the genus (group 1), given by its marker or in brackets (group 2),
+/// perhaps with an author, before a second marker with an epithet (group 3).
+static TWO_INFRAGENERIC_RANKS: LazyLock<Regex> = LazyLock::new(|| {
+    const MARKER: &str = r"(?:notho|n)?(?:subg|subgen|subgenus|supersect|sect|sectio|section|subsect|subsectio|subsection|superser|ser|series|subser|subseries)(?:\.(?-u:\s*)|(?-u:\s+))";
+    Regex::new(&format!(
+        r"^(\p{{Lu}}\p{{Ll}}+(?-u:\s+)(?:\p{{Lu}}[\p{{Ll}}.]*(?-u:\s+))?)(\((?:{MARKER})?\p{{Lu}}\p{{Ll}}{{2,}}\)|{MARKER}\p{{Lu}}[\p{{Ll}}\-]{{2,}}(?:(?-u:\s*)(?:\([^()]*\)|\p{{Lu}}[\p{{L}}.'\-]*|&|et|ex|f\.|,|\d{{4}}))*?)(?-u:\s+)({MARKER}\p{{Lu}}[\p{{Ll}}\-]{{2,}})"
+    ))
+    .unwrap()
+});
+
+/// Of several infrageneric ranks the lowest names the taxon, those above it are its classification
+/// (ICN Art. 21.1): `Carex subg. Vignea sect. Ovales Kunth` is `Carex sect. Ovales`. The others are
+/// dropped with a warning, as the middle epithet of a quadrinomial is. The second marker became the
+/// species epithet `sect`.
+fn keep_lowest_infrageneric(ctx: &mut ParseContext, mut s: String) -> String {
+    while let Some(caps) = TWO_INFRAGENERIC_RANKS.captures(&s) {
+        // the epithet `ser` and its author: "Helophorus (Lihelophorus) ser Zaitzev, 1908"
+        if AUTHOR_CONTINUES.is_match(&s[caps.get(3).unwrap().end()..]) {
+            break;
+        }
+        let dropped = caps[2].trim_start_matches('(').trim_end_matches(')');
+        // the bracket of a basionym author stays: "subg. Phaca (L.) Bunge"
+        let dropped = if caps[2].starts_with('(') {
+            dropped
+        } else {
+            &caps[2]
+        };
+        ctx.name
+            .add_warning(&format!("{}{dropped}", warnings::REMOVED_PREFIX));
+        let range = caps.get(2).unwrap().start()..caps.get(3).unwrap().start();
+        s.replace_range(range, "");
+    }
+    s
+}
+
+/// The marker of an apomictic taxon or a microspecies: its prefix (group 1), the plain rank marker
+/// behind it (group 2), which is `sp.` or `species` (group 3) or an infraspecific one, and what
+/// follows (group 4): the first letters of an epithet, or the `nov.` of a new taxon.
+static APOMICT_MARKER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?-u:\s)(agamo|micro)((sp|species)|ssp|subsp|subspecies|var|varietas|variety|subvar|f|fo|form|forma)(?:\.(?-u:\s*)|(?-u:\s+)|$)(nov(?-u:\b)|\p{Ll}{3})?")
+        .unwrap()
+});
+
+/// `Rubus fruticosus agamovar. graecensis` is a variety, and `Rubus agamosp. A` an undetermined
+/// species as `Rubus sp. A` is: the marker is read like the plain one, and a warning tells that the
+/// taxon is apomictic. Before an epithet `agamosp.` stays: after the genus [`strip_species_rank`]
+/// drops it, and within a species it is the marker of an infraspecific name of unknown rank. So does
+/// `microsp.`, with its own warning; without an epithet it is one itself, `Athelia microsp. (P.
+/// Karst.) Gilb.` for `microspora`.
+fn strip_apomict_prefix(name: &mut ParsedName, mut s: String) -> String {
+    let mut from = 0;
+    while let Some(caps) = APOMICT_MARKER.captures_at(&s, from) {
+        let prefix = caps.get(1).unwrap().range();
+        let agamo = &caps[1] == "agamo";
+        let species = caps.get(3).is_some();
+        let nova = caps.get(4).is_some_and(|m| m.as_str() == "nov");
+        let epithet = caps.get(4).is_some() && !nova;
+        from = prefix.end;
+        if !agamo && !(species && (epithet || nova)) {
+            continue;
+        }
+        name.add_warning(if agamo {
+            warnings::AGAMO_MARKER
+        } else {
+            warnings::MICROSPECIES_MARKER
+        });
+        if !(species && epithet) {
+            from = prefix.start;
+            s.replace_range(prefix, "");
+        }
+    }
+    s
+}
+
+/// A genus, perhaps with a subgenus or a section (group 1), and before the species epithet the rank
+/// of a nothospecies, a klepton, an agamospecies or a microspecies (group 2).
+static SPECIES_RANK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\p{Lu}\p{Ll}+(?-u:\s+)(?:\(\p{Lu}\p{Ll}+\)(?-u:\s+)|(?:subgen|subg|sect|subsect|ser)\.(?-u:\s*)\p{Lu}\p{Ll}+(?-u:\s+))?)(nothosp|nothospecies|kl|klepton|agamosp|agamospecies|microsp|microspecies)(?:\.(?-u:\s*)|(?-u:\s+))\p{Ll}{3}")
+        .unwrap()
+});
+
+/// `Mentha nothosp. smithiana` (ICN Rec. 5A.1) is `Mentha × smithiana`, and `Pelophylax kl.
+/// esculentus` the species of that name: a klepton is a zoological species-group taxon named by a
+/// binomen. The marker became the epithet and the epithet the author. So are the agamospecies and the
+/// microspecies of apomictic plants, `Taraxacum agamosp. alatum`: species as the Code knows them.
+fn strip_species_rank(ctx: &mut ParseContext, mut s: String) -> String {
+    let Some(caps) = SPECIES_RANK.captures(&s) else {
+        return s;
+    };
+    // the note on a new one, "Mentha nothosp. nov.", as in `strip_nom_note`
+    let epithet = &s[caps.get(0).unwrap().end() - 3..];
+    if epithet.starts_with("nov") && !epithet[3..].starts_with(char::is_alphabetic) {
+        return s;
+    }
+    let hybrid = caps[2].starts_with("notho");
+    let klepton = caps[2].starts_with("kl");
+    let marker = caps.get(2).unwrap().range();
+    let end = caps.get(0).unwrap().end()
+        - s[marker.end..caps.get(0).unwrap().end()]
+            .trim_start_matches(['.', ' '])
+            .len();
+    if klepton && ctx.name.code.is_none() {
+        ctx.name.code = Some(NomCode::Zoological);
+    }
+    s.replace_range(marker.start..end, if hybrid { "× " } else { "" });
+    s
+}
+
 /// A genus (group 1), a capitalised word (group 2) with its dot, and a capitalised epithet after it
 /// (group 3), and what follows (group 4).
 static CAPITALISED_MARKER: LazyLock<Regex> = LazyLock::new(|| {
@@ -2792,7 +3445,11 @@ fn lower_capitalised_epithet(ctx: &mut ParseContext, s: String) -> String {
     let word = &caps[3];
     let tail = caps.get(4).map(|m| m.as_str());
     let qualified = caps.get(2).is_some();
-    if caps[1].trim_end() == "Candidatus" || token::is_particle(&word.to_lowercase()) {
+    // nor does a rank written out open a species: "Family Palmae", "Tribe Poeae"
+    if caps[1].trim_end() == "Candidatus"
+        || token::is_particle(&word.to_lowercase())
+        || supra_rank_marker(&caps[1].trim_end().to_lowercase()).is_some()
+    {
         return s;
     }
     let letters = |s: &str| {
@@ -2850,6 +3507,59 @@ fn lower_capitalised_epithet(ctx: &mut ParseContext, s: String) -> String {
         Some(tail) => format!("{}{lowered} {tail}", &caps[1]),
         None => format!("{}{lowered}", &caps[1]),
     }
+}
+
+/// A capitalised word after an infraspecific rank marker. Group 1 is what stands before it, group 2 the
+/// word, group 3 what follows.
+static CAPITALISED_INFRA_EPITHET: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^(\p{Lu}\p{Ll}+(?-u:\s+)(?:\(\p{Lu}\p{Ll}+\)(?-u:\s+))?\p{Ll}[\p{Ll}\-]+(?-u:\s)(?:.*(?-u:\s))?(?:subsp|ssp|var|subvar|f|forma)\.?(?-u:\s+))(\p{Lu}[\p{Ll}\-]{3,})(?:(?-u:\s+)(\S.*))?$",
+    )
+    .unwrap()
+});
+
+/// An ending of Latin adjectives and genitives, which a surname or a place may have too.
+static LATIN_ENDING: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?:us|a|um|is|e|i|ae|ens)$").unwrap());
+
+/// An authorship with a basionym author, no collector with a number: `(Retz.) Durand et Schinz`.
+static RECOMBINATION: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\(\p{Lu}[^()\d]*\)(?-u:\s*)\p{Lu}[^()\d]*$").unwrap());
+
+/// Botanists capitalised epithets after persons and genera, `Imperata cylindrica (Linn.) Beauv. var.
+/// Koenigii (Retz.) Durand et Schinz` (ICN Art. 60 Rec. 60F). The word was the author or, before a
+/// bracket, the phrase of an unnamed taxon, `Acacia mutabilis subsp. Young River (G.F. Craig 2052)`.
+/// It is the epithet when it ends as only an epithet does and an author or nothing follows, or when it
+/// has a Latin ending and an authorship with a basionym author follows or comes separately.
+fn lower_capitalised_infraspecific_epithet(ctx: &mut ParseContext, s: String) -> String {
+    let Some(caps) = CAPITALISED_INFRA_EPITHET.captures(&s) else {
+        return s;
+    };
+    let word = &caps[2];
+    // NameTokens knows an autonym by its species epithet
+    let lowered = word.to_lowercase();
+    if caps[1].split_whitespace().any(|w| w == lowered) {
+        return s;
+    }
+    let tail = caps.get(3).map(|m| java_trim(m.as_str()));
+    let column = ctx.authorship_input.as_deref().map(java_trim);
+    let only_an_epithet = LATIN_EPITHET_ENDING.is_match(word)
+        && tail.is_none_or(|t| {
+            ABBREVIATED_AUTHOR.is_match(t)
+                || AUTHOR_WITH_YEAR.is_match(t)
+                || RECOMBINATION.is_match(t)
+        });
+    let recombined = LATIN_ENDING.is_match(word)
+        && match tail {
+            Some(tail) => RECOMBINATION.is_match(tail),
+            None => column.is_some_and(|c| RECOMBINATION.is_match(c)),
+        };
+    if !only_an_epithet && !recombined {
+        return s;
+    }
+    ctx.name.add_warning(warnings::CAPITALISED_EPITHET);
+    let tail = tail.map_or(String::new(), |t| format!(" {t}"));
+    format!("{}{lowered}{tail}", &caps[1])
 }
 
 /// The epithet repeated in capitals at the start of the authorship, `Paramormyrops gabonensis
@@ -3244,7 +3954,7 @@ static LETTER_ENTITY: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Decodes the entities [`LETTER_ENTITY`] matches; an unknown or invalid one stays as it is.
 fn decode_letter_entities(s: &str) -> std::borrow::Cow<'_, str> {
-    LETTER_ENTITY.replace_all(s, |c: &regex::Captures| {
+    LETTER_ENTITY.replace_all(s, |c: &crate::rx::Captures| {
         let decoded = if let (Some(letter), Some(mark)) = (c.get(1), c.get(2)) {
             let base = letter.as_str().chars().next().unwrap_or(' ');
             match (base, mark.as_str()) {
@@ -3289,6 +3999,44 @@ fn decode_letter_entities(s: &str) -> std::borrow::Cow<'_, str> {
         };
         decoded.map_or_else(|| c[0].to_string(), String::from)
     })
+}
+
+/// The tags of text formatting.
+static FORMATTING_TAG: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)</?(?:i|em|b|strong|u|sup|sub|small|span|font|p|br|div|a)(?:\s[^<>]*)?/?>")
+        .unwrap()
+});
+
+/// Takes formatting tags and the extinct dagger off before the string is classified. Preflight reads
+/// it from its first letter to its last, so `<i>Abies</i> incertae sedis` and `†Allosaurus indet.`
+/// were rejected as placeholders, and `<i>Cisticola</i> unnamed` was the species "unnamed". Other
+/// brackets, `<Unspecified Agent>`, stay for [`strip_angle_bracket_authorship`]. Rust-only.
+pub(crate) fn strip_markup(ctx: &mut ParseContext) {
+    if ctx.working.contains('<') && FORMATTING_TAG.is_match(&ctx.working) {
+        let plain = FORMATTING_TAG.replace_all(&ctx.working, "").into_owned();
+        ctx.working = java_trim(&MULTI_SPACE.replace_all(&plain, " ")).to_string();
+        ctx.name.add_warning(warnings::XML_TAGS);
+    }
+    let working = std::mem::take(&mut ctx.working);
+    ctx.working = strip_extinct_dagger(ctx, working);
+}
+
+/// An undetermined taxon labelled twice, `Chironomus sp. indet.`, `Carabus auratus ssp. indet.`.
+/// Group 1 the name with the rank marker, group 2 what follows.
+static INDET_LABEL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\p{Lu}\p{Ll}+(?-u:\s).*?(?-u:\b)(?:sp|spp|spec|ssp|subsp|var|gen)\.?)(?-u:\s+)(?:indet|undet)(?:\.|(?-u:\b))((?-u:\s).*)?$").unwrap()
+});
+
+/// `Chironomus sp. indet.` says no more than `Chironomus sp.` and is read as that: it was rejected as
+/// a placeholder, and the genus was lost. Rust-only.
+pub(crate) fn shorten_indet_label(s: String) -> String {
+    if !s.contains("det") {
+        return s;
+    }
+    match INDET_LABEL.captures(&s) {
+        Some(caps) => format!("{}{}", &caps[1], caps.get(2).map_or("", |m| m.as_str())),
+        None => s,
+    }
 }
 
 /// Java `StripAndStash.stripHtml` (StripAndStash.java:940-961). Strips HTML tags (keeping
@@ -3354,6 +4102,18 @@ fn collapse_whitespace(s: &str) -> String {
 /// convention as leaving a trailing `$` outside — anchors aren't `u`-sensitive either way).
 static CANDIDATUS_PREFIX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?i)^(?-u:["']?(?:Candidatus|Ca\.)\s+)"#).unwrap());
+
+/// A Candidatus name in quotes, the style of the IJSEM, with anything behind it: `'Candidatus
+/// Liberibacter asiaticus' Jagoueix et al. 1994`.
+static QUOTED_CANDIDATUS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"^["'“”„‘’]((?:Candidatus|Ca\.)\s[^"“”„‘’]*?[\p{L}.])["'“”‘’](\s|,|$)"#).unwrap()
+});
+
+/// Drops both quotes of a [`QUOTED_CANDIDATUS`]. Java dropped the opening one only, and the other
+/// went to the author, `'Jagoueix`, or kept a strain or `sp.` behind it from being seen.
+fn unquote_candidatus(s: String) -> String {
+    QUOTED_CANDIDATUS.replace(&s, "$1$2").into_owned()
+}
 
 /// Java `StripAndStash.stripCandidatus` (StripAndStash.java:963-973). A leading
 /// "Candidatus "/"Ca. " prefix (optionally quoted, e.g. `"Candidatus Something`) marks a
@@ -3454,7 +4214,7 @@ fn move_leading_manuscript_marker(_ctx: &mut ParseContext, s: String) -> String 
 /// as the initials of "M.S.Valenciennes". A bracketed "(ined.)" is filed as a note already. Group 1
 /// the mark.
 static BRACKETED_MANUSCRIPT_MARK_ONLY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?-u:\s*)\((?-u:\s*)((?:MS|Ms|ms|MSC|msc|in(?-u:\s+)litt(?:eris)?|i\.(?-u:\s?)l)\.?)(?-u:\s*)\)")
+    Regex::new(r"(?-u:\s*)\((?-u:\s*)((?:MS|Ms|ms|MSC|msc|unpubl|in(?-u:\s+)(?:litt(?:eris)?|prep(?:aration)?|sched(?:is)?|coll|herb|hort)|i\.(?-u:\s?)l)\.?)(?-u:\s*)\)")
         .unwrap()
 });
 
@@ -3734,8 +4494,88 @@ fn strip_bare_cultivar_marker(ctx: &mut ParseContext, s: String) -> String {
 
 /// Java CULTIVAR_GROUP_GREX (StripAndStash.java:200-202),
 /// `Pattern.UNICODE_CHARACTER_CLASS` -> keep default Unicode, ported verbatim.
-static CULTIVAR_GROUP_GREX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\s+([\p{Lu}][\p{L}]+(?:\s+[\p{Lu}][\p{L}]+)*)\s+(Group|grex|gx)\s*$").unwrap()
+static CULTIVAR_GROUP_GREX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&format!(r"\s+({GROUP_EPITHET})\s+(Group|grex|gx)\s*$")).unwrap());
+
+/// The epithet of a Cultivar Group or grex: capitalised words, and the little ones that join them,
+/// `Darkest of All`.
+const GROUP_EPITHET: &str =
+    r"\p{Lu}\p{L}+(?:\s+(?:(?:of|the|de|du|des|la|le|and)\s+){0,2}\p{Lu}\p{L}+)*";
+
+/// A Cultivar Group or grex, in brackets or not, before the epithet of a cultivar or a Group that
+/// belongs to it: `Dracaena fragrans (Deremensis Group) 'Christianne'` (ICNCP Art. 15.3),
+/// `Cymbidium Alexanderi gx 'Westonbirt'` (Art. 16.1). Group 1 the Group or grex.
+static GROUP_BEFORE_CULTIVAR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r"\s+(?:\(\s*({GROUP_EPITHET}\s+(?:Group|Gp\.?|grex|gx))\s*\)|({GROUP_EPITHET}\s+(?:Group|Gp\.?|grex|gx)))$"
+    ))
+    .unwrap()
+});
+
+/// Takes a [`GROUP_BEFORE_CULTIVAR`] off the end of `name`. There is one cultivar epithet, and the
+/// cultivar is the name; its Group was the author of the species.
+fn drop_group_of_cultivar(ctx: &mut ParseContext, name: String) -> String {
+    let Some(caps) = GROUP_BEFORE_CULTIVAR.captures(&name) else {
+        return name;
+    };
+    let group = caps.get(1).or(caps.get(2)).unwrap().as_str();
+    ctx.name
+        .add_warning(&format!("{}{group}", warnings::REMOVED_PREFIX));
+    name[..caps.get(0).unwrap().start()].to_string()
+}
+
+/// The start of a note or an annotation behind a cultivar or Group: `(nom. nud.)`, `auct.`, `hort.`,
+/// `[sic]`, `in press`, `ined.`, `†`, `non Mill.`
+const NOTE_AFTER_CULTIVAR: &str = concat!(
+    r"(?:\s*[,;])?\s+(?:[(\[]\s*)?(?:(?:nom|nomen|comb|orth|auctt?|hort|ined|sensu|non|nec|sic|corrig|unpubl|unpublished)",
+    r"(?:[.\s)\]].*)?|in\s+press\b.*|s\.\s?(?:l|str|s)\..*|†.*)$"
+);
+
+/// A Cultivar Group or grex before a note, see [`NOTE_AFTER_CULTIVAR`]. Group 1 the name up to the
+/// marker, group 2 the note.
+static CULTIVAR_GROUP_WITH_NOTE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r"^(.*\s{GROUP_EPITHET}\s+(?:Group|grex|gx))({NOTE_AFTER_CULTIVAR})"
+    ))
+    .unwrap()
+});
+
+/// A quoted cultivar epithet before a note, see [`NOTE_AFTER_CULTIVAR`]. Group 1 the name with the
+/// epithet, group 2 the note.
+static CULTIVAR_WITH_NOTE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r#"^(\p{{Lu}}.*?\s(?:'\p{{Lu}}[^'"]*'|"\p{{Lu}}[^'"]*"))({NOTE_AFTER_CULTIVAR})"#
+    ))
+    .unwrap()
+});
+
+/// A name (group 1) and its author (group 2), a basionym's bracket included.
+static NAME_AND_AUTHOR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^(\p{Lu}\p{Ll}+(?:\s+(?:[×x]\s?)?\p{Ll}[\p{Ll}\-]+)*)\s+(\(?\s*\p{Lu}[^\s\p{Lu}]*[\p{Ll}.].*)$",
+    )
+    .unwrap()
+});
+
+/// The author in front of a cultivar epithet taken off is the species': the step at the end of the
+/// parse that says so for `Rosa alba L. 'Rosea'` looks for the epithet at the end of the name.
+fn stash_species_author(ctx: &mut ParseContext, name: String) -> String {
+    match NAME_AND_AUTHOR.captures(&name) {
+        Some(caps) if ctx.name.cultivar_epithet.is_some() => {
+            ctx.pending_specific_author = Some(java_trim(&caps[2]).to_string());
+            caps[1].to_string()
+        }
+        _ => name,
+    }
+}
+
+/// A Cultivar Group before a bracketed author, `Brassica oleracea Capitata Group (L.) DC.` Group 1
+/// the name, group 2 the Group, group 3 the authorship.
+static CULTIVAR_GROUP_BEFORE_BRACKET: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r"^(\p{{Lu}}\p{{Ll}}+\s+\p{{Ll}}[\p{{Ll}}\-]+)\s+({GROUP_EPITHET}\s+Group)\s+(\(\s*\p{{Lu}}[^()]*\)(?:\s*\p{{Lu}}.*)?)$"
+    ))
+    .unwrap()
 });
 
 /// Java `StripAndStash.stripCultivarGroupGrex` (StripAndStash.java:990-1002). A trailing
@@ -3745,6 +4585,16 @@ static CULTIVAR_GROUP_GREX: LazyLock<Regex> = LazyLock::new(|| {
 /// "Group" or GREX for either "grex" or "gx" — matching Java's `"Group".equals(...)`
 /// ternary, which folds every OTHER alternative the pattern can capture to GREX.
 fn strip_cultivar_group_grex(ctx: &mut ParseContext, s: String) -> String {
+    // the note goes on to its own step
+    if let Some(caps) = CULTIVAR_GROUP_WITH_NOTE.captures(&s) {
+        let (name, note) = (caps[1].to_string(), caps[2].to_string());
+        let name = strip_cultivar_group_grex(ctx, name);
+        return stash_species_author(ctx, name) + &note;
+    }
+    let s = match CULTIVAR_GROUP_BEFORE_BRACKET.captures(&s) {
+        Some(caps) => format!("{} {} {}", &caps[1], &caps[3], &caps[2]),
+        None => s,
+    };
     if let Some(caps) = CULTIVAR_GROUP_GREX.captures(&s) {
         ctx.name.cultivar_epithet = Some(java_trim(caps.get(1).unwrap().as_str()).to_string());
         ctx.name.code = Some(NomCode::Cultivars);
@@ -3753,8 +4603,8 @@ fn strip_cultivar_group_grex(ctx: &mut ParseContext, s: String) -> String {
         } else {
             Rank::Grex
         };
-        let whole = caps.get(0).unwrap();
-        return java_trim(&s[..whole.start()]).to_string();
+        let name = java_trim(&s[..caps.get(0).unwrap().start()]).to_string();
+        return drop_group_of_cultivar(ctx, name);
     }
     s
 }
@@ -3769,9 +4619,9 @@ fn strip_cultivar_group_grex(ctx: &mut ParseContext, s: String) -> String {
 /// mode) has no analogous "matches invalid UTF-8" restriction to worry about here either
 /// way. `fancy_regex` has no ASCII mode for `\s` -> spelled out as the literal ASCII
 /// whitespace set. Group 1 = optional "cv. " prefix, group 2 = quote char, group 3 =
-/// cultivar epithet content.
+/// cultivar epithet content. A comma may be left behind it, of an authorship in its own column.
 static QUOTED_CULTIVAR_END: LazyLock<FancyRegex> = LazyLock::new(|| {
-    FancyRegex::new(r#"[ \t\n\x0B\f\r]+(cv\.?[ \t\n\x0B\f\r]+)?(['"])((?:[^'"]|(?<=\p{L})'(?=\p{L}|['" \t\n\x0B\f\r]))+)\2[ \t\n\x0B\f\r]*$"#)
+    FancyRegex::new(r#"[ \t\n\x0B\f\r]+(cv\.?[ \t\n\x0B\f\r]+)?(['"])((?:[^'"]|(?<=\p{L})'(?=\p{L}|['" \t\n\x0B\f\r]))+)\2[ \t\n\x0B\f\r]*,?$"#)
         .unwrap()
 });
 
@@ -3795,12 +4645,15 @@ static RANK_MARKER_SUFFIX: LazyLock<Regex> =
 /// start with a particle behind a capitalised epithet ("Acer saccharinum L. cv. 'Asplenifolium' de
 /// Bie"), groups 4 to 6 then; a quoted lower-case word before one is no cultivar (`Haplochromis
 /// "black" van Oijen, 1982`, a fish). Behind an explicit `cv.` it may be a bracketed basionym
-/// author (`Cyathea cooperi cv. 'Highland Lace' (Hook. ex F.Muell.) Domin`), groups 7 to 9.
+/// author (`Cyathea cooperi cv. 'Highland Lace' (Hook. ex F.Muell.) Domin`), groups 7 to 9, and
+/// behind a capitalised epithet in single quotes one with the author of the combination: `Weigela
+/// praecox 'Floreal' (Lemoine) L.H.Bailey`, groups 10 to 12.
 static QUOTED_CULTIVAR_MID: LazyLock<FancyRegex> = LazyLock::new(|| {
     FancyRegex::new(concat!(
         r#"\s+(?:cv\.?\s+)?(['"])((?:[^'"]|(?<=\p{L})'(?=\p{L}|['"]))+)\1(\s+[\p{Lu}].*)$"#,
         r#"|\s+(?:cv\.?\s+)?(['"])(\p{Lu}(?:[^'"]|(?<=\p{L})'(?=\p{L}|['"]))*)\4(\s+(?:(?:de|den|der|van|von|du|da|dos|la|le|ten|ter|zu|zur)\s+){1,2}[\p{Lu}].*)$"#,
         r#"|\s+cv\.?\s+(['"])((?:[^'"]|(?<=\p{L})'(?=\p{L}|['"]))+)\7(\s+\(.*)$"#,
+        r#"|\s+(')(\p{Lu}(?:[^'"]|(?<=\p{L})'(?=\p{L}|'))*)\10(\s+\(\s*\p{Lu}[^()]*\)\s*\p{Lu}.*)$"#,
     ))
     .unwrap()
 });
@@ -3856,10 +4709,12 @@ static SHOUTED_QUALIFIER: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// `c.f.` written with two dots for cf., in lower case before an epithet: `Dracaena c.f.
-/// afromontana Mildbr` (#246). The `c` became the epithet. Not the initials of an author: `C.F.
+/// afromontana Mildbr` (#246). The `c` became the epithet. Or `conf.` and `cfr.`, which the Latin
+/// "confer" is abbreviated to as well: `Quercus conf. robur` was a convariety. Not the initials of an author: `C.F.
 /// Liang`.
-static SPELT_OUT_CF: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(^|(?-u:\s))c\.(?-u:\s?)f\.((?-u:\s+)\p{Ll})").unwrap());
+static SPELT_OUT_CF: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(^|(?-u:\s))(?:c\.(?-u:\s?)f\.|conf\.|cfr\.?)((?-u:\s+)\p{Ll})").unwrap()
+});
 
 /// See [`SPELT_OUT_CF`].
 fn normalise_spelt_out_markers(s: String) -> String {
@@ -3972,7 +4827,33 @@ fn unquote_manuscript_epithet(s: String) -> String {
     }
 }
 
+/// A cultivar given twice, once as the epithet of a variety: `Sedum spectabile Boreau var.
+/// 'Herbstfreude' 'Herbstfreude'`. Group 1 is the species, groups 2 and 3 the epithets.
+static CULTIVAR_TWICE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(.*\S)(?-u:\s+)(?:subsp|ssp|var|f|cv)\.?(?-u:\s+)('.+')(?-u:\s+)('.+')$").unwrap()
+});
+
+fn same_letters(a: &str, b: &str) -> bool {
+    a.chars()
+        .filter(|c| c.is_alphanumeric())
+        .eq(b.chars().filter(|c| c.is_alphanumeric()))
+}
+
 fn strip_quoted_cultivar(ctx: &mut ParseContext, mut s: String) -> String {
+    // or three times: "Rudbeckia laciniata L. subsp. 'Herbstsonne' var. 'Herbstsonne' 'Herbstsonne'"
+    while let Some(once) = CULTIVAR_TWICE
+        .captures(&s)
+        .filter(|caps| same_letters(&caps[2], &caps[3]))
+        .map(|caps| format!("{} {}", &caps[1], &caps[3]))
+    {
+        s = once;
+    }
+    // the note goes on to its own step; without this the cultivar was read as an author
+    if let Some(caps) = CULTIVAR_WITH_NOTE.captures(&s) {
+        let (name, note) = (caps[1].to_string(), caps[2].to_string());
+        let name = strip_quoted_cultivar(ctx, name);
+        return stash_species_author(ctx, name) + &note;
+    }
     let cm = QUOTED_CULTIVAR_END.captures(&s).ok().flatten();
     let cm_found = cm.is_some();
     let has_cv_marker = cm.as_ref().is_some_and(|c| c.get(1).is_some());
@@ -3992,21 +4873,20 @@ fn strip_quoted_cultivar(ctx: &mut ParseContext, mut s: String) -> String {
         ctx.name.rank = Rank::Cultivar;
         s = java_trim(&s[..match_start]).to_string();
         s = java_trim(&TRAILING_CV.replace_all(&s, "")).to_string();
-        return s;
+        return drop_group_of_cultivar(ctx, s);
     }
 
     if let Some(caps) = QUOTED_CULTIVAR_MID.captures(&s).ok().flatten() {
         let match_start = caps.get(0).unwrap().start();
         let group = |k: usize| {
-            caps.get(k)
-                .or_else(|| caps.get(k + 3))
-                .or_else(|| caps.get(k + 6))
+            (0..4)
+                .find_map(|alternative| caps.get(k + 3 * alternative))
                 .unwrap()
                 .as_str()
         };
         let epithet = java_trim(group(2)).to_string();
         let tail = group(3).to_string();
-        let prefix = java_trim(&s[..match_start]).to_string();
+        let prefix = drop_group_of_cultivar(ctx, java_trim(&s[..match_start]).to_string());
         ctx.name.cultivar_epithet = Some(epithet);
         ctx.name.code = Some(NomCode::Cultivars);
         ctx.name.rank = Rank::Cultivar;
@@ -4156,7 +5036,7 @@ static CORRIG: LazyLock<FancyRegex> = LazyLock::new(|| {
 });
 
 /// `s` without the [`SIC`] match, keeping the year digit or dot a trailing bare "sic." follows.
-fn remove_sic(s: &str, caps: &regex::Captures<'_>) -> String {
+fn remove_sic(s: &str, caps: &crate::rx::Captures<'_>) -> String {
     let whole = caps.get(0).unwrap();
     let kept = caps.get(1).map_or("", |m| m.as_str());
     format!("{}{kept}{}", &s[..whole.start()], &s[whole.end()..])
@@ -4274,12 +5154,11 @@ static EQUALS_BRACKET: LazyLock<Regex> =
 
 // ---- Shared helper: normaliseNomNote (used by steps 29 and 30) ----
 
-/// Java ET_WORD (StripAndStash.java:290): `\bet\b`, no flags. Whole-wrap (has `\b`, no
-/// `\p{...}`, no unescaped wildcard).
-static ET_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u:\bet\b)").unwrap());
-
-/// Java AND_WORD (StripAndStash.java:291): `\band\b`, no flags. Whole-wrap.
-static AND_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u:\band\b)").unwrap());
+/// The "and" of a note in all its spellings, and the first letter after it (group 1). Java
+/// (ET_WORD, AND_WORD and SPACE_AROUND_AMP, StripAndStash.java:290-294) made each an "&".
+static NOTE_AND: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?-u:\s*)(?:&|(?-u:\b)(?:et|and)(?-u:\b))(?-u:\s*)(\p{Ll})?").unwrap()
+});
 
 /// Java SPACE_AROUND_DOT (StripAndStash.java:292): `\s*\.\s*`, no flags. Whole-wrap (the
 /// `\.` is an escaped literal, not an unescaped wildcard).
@@ -4292,31 +5171,35 @@ static SPACE_AROUND_DOT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u:\s
 /// in Java here (no `UNICODE_CHARACTER_CLASS`) -> spelled out as `[0-9]` (`fancy_regex`
 /// has no ASCII mode); `\p{L}` always Unicode.
 static DOT_BEFORE_ALNUM: LazyLock<FancyRegex> =
-    LazyLock::new(|| FancyRegex::new(r"\.(?=[\p{L}0-9])").unwrap());
+    LazyLock::new(|| FancyRegex::new(r"\.(?=[\p{L}(\[]|(?<!\d\.)\d)").unwrap());
 
-/// Java SPACE_AROUND_AMP (StripAndStash.java:294): `\s*&\s*`, no flags. Whole-wrap.
-static SPACE_AROUND_AMP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?-u:\s*&\s*)").unwrap());
-
-/// Java `FULL_WORD_NOM_NOTES` (StripAndStash.java:406-407): `Set.of("correct", "error")`
+/// Java `FULL_WORD_NOM_NOTES` (StripAndStash.java:406-407): `Set.of("correct", "error")`, and "forma nova"
 /// — suffix words that are complete English/Latin forms; a nomenclatural note ending in
 /// one of these (lower-cased) does NOT get a trailing dot appended.
-const FULL_WORD_NOM_NOTES: &[&str] = &["correct", "error"];
+const FULL_WORD_NOM_NOTES: &[&str] = &["correct", "error", "nova", "novum", "novus"];
+
+/// A note ending in the article of the Code it rests on: `nom. inval., Art. 36.1`.
+static ARTICLE_CITED: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)(?-u:\b)(?:arts?\.|arts)(?-u:\s*)\d[^a-z]*$").unwrap());
 
 /// Java `StripAndStash.normaliseNomNote` (StripAndStash.java:373-402). Canonical form for
 /// nomenclatural notes, shared by `strip_bracketed_nom_note` (step 29) and
-/// `strip_nom_note` (step 30): collapse whitespace, normalise "et"/"and" connectives to
-/// "&", ensure a single space follows every interior period, add spaces around a bare
-/// "&". Abbreviated notes ("nom. nud.", "Spec nov") get a closing dot if missing;
+/// `strip_nom_note` (step 30): collapse whitespace, write the connective between two words of the
+/// note in Latin as they are, "nom. et typ. cons." (Java: "&"), and that between two authors or
+/// articles as "&", ensure a single space follows every interior period. Abbreviated notes ("nom. nud.", "Spec nov") get a closing dot if missing;
 /// spelled-out "nomen …" forms have any trailing dot(s) stripped instead (sentence
 /// punctuation, not part of the abbreviation); a note ending in a complete word
 /// (`FULL_WORD_NOM_NOTES`) is left without an added dot either way.
 fn normalise_nom_note(raw: &str) -> String {
     let mut s = collapse_whitespace(raw).replace("., ined", ". ined");
-    let et_replaced = ET_WORD.replace_all(&s, "&");
-    s = AND_WORD.replace_all(&et_replaced, "&").into_owned();
     s = SPACE_AROUND_DOT.replace_all(&s, ".").into_owned();
     s = fancy_replace_all(&DOT_BEFORE_ALNUM, &s, |_| ". ".to_string());
-    s = SPACE_AROUND_AMP.replace_all(&s, " & ").into_owned();
+    s = NOTE_AND
+        .replace_all(&s, |caps: &regex::Captures| match caps.get(1) {
+            Some(word) => format!(" et {}", word.as_str()),
+            None => " & ".to_string(),
+        })
+        .into_owned();
     s = java_trim(&MULTI_SPACE.replace_all(&s, " ")).to_string();
     if s.len() >= 5 && s.as_bytes()[..5].eq_ignore_ascii_case(b"nomen") {
         while s.ends_with('.') {
@@ -4324,7 +5207,7 @@ fn normalise_nom_note(raw: &str) -> String {
         }
         return java_trim(&s).to_string();
     }
-    if !s.is_empty() && !s.ends_with('.') {
+    if !s.is_empty() && !s.ends_with(['.', ')']) && !ARTICLE_CITED.is_match(&s) {
         let last_word = match s.rfind(' ') {
             Some(idx) => &s[idx + 1..],
             None => s.as_str(),
@@ -4371,6 +5254,176 @@ fn strip_quoted_spelling_variant(ctx: &mut ParseContext, s: String) -> String {
     java_trim(before).to_string()
 }
 
+/// Ranks and other words a nova or status note is made of, without their dot. The rank of a hybrid has
+/// the prefix notho- (ICN Art. H.3.1): `nothosp. nov.`
+const NOTE_WORD: &str = "(?:nothom|nothomorph|(?:notho)?(?:comb|stat|status|nom|gen|subgen|subg|sp|spec|subsp|subspec|ssp|var|subvar|form|forma|fam|subfam|superfam|trib|subtrib|ord|sect|subsect|ser))";
+
+/// One or more notes at the end of the name, a list with commas or not (group 1), perhaps in
+/// brackets: `subsp. nov.`, `stat. rev.`, `stat. et comb. nov.`, `n. comb.`, `gen. nov., sp. nov.`,
+/// `nom. illeg., nom. superfl.`, `f. nov.`
+static STATUS_NOTES: LazyLock<Regex> = LazyLock::new(|| {
+    const NEW: &str = r"(?:(?i:nova|novum|novus|nov|revived|revivisc|rev)|n)";
+    let dot = r"(?:\.(?-u:\s*)|(?-u:\s+))";
+    let unit = format!(
+        concat!(
+            r"(?:(?:(?i:{W})|(?:notho)?f\.){dot}(?:(?:et|&|and)(?-u:\s+)(?:(?i:{W})|(?:notho)?f\.){dot})*{NEW}(?-u:\b)\.?",
+            r"|(?:nov|n)\.(?-u:\s*)(?:{W})(?-u:\b)\.?",
+            r"|(?:nom|nomen|orth|typ)(?:{dot}(?:et(?-u:\s+)(?:nom|orth|typ){dot})?[a-z]{{3,}}\.?))",
+        ),
+        W = NOTE_WORD,
+        dot = dot,
+        NEW = NEW,
+    );
+    Regex::new(&format!(
+        r"(?:^|(?-u:[\s,;]+))[\[(]?({unit}(?:(?-u:\s*[,;]\s*|\s+(?:et|&|and)\s+|\s+){unit})*)[\])]?(?-u:\s*)$"
+    ))
+    .unwrap()
+});
+
+/// What [`NOM_NOTE`] does not know, or only one at a time: any other note is left to it.
+static NEW_STATUS_NOTE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?-u:\b)(?i:stat|status|nothom|nothomorph|(?:notho)?(?:subgen|subg|subsp|subspec|ssp|subvar|forma|subfam|superfam|trib|subtrib|ord|sect|subsect|ser))(?-u:\b)|(?-u:\b)(?:notho)?f\.|(?-u:\b)n(?:ov)?\.(?-u:\s*)(?:comb|nom)|N(?:ov|OV)|(?i:rev)|[,;]|(?-u:\b)(?:et|&|and)(?-u:\s+)(?:notho)?(?:sp|spec)(?-u:\b)",
+    )
+    .unwrap()
+});
+
+/// The last note of a [`STATUS_NOTES`] list that names a rank (group 1).
+static NOTE_RANK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(?:^|n\.(?-u:\s*))(?:notho)?(gen|subgen|subg|subfam|superfam|fam|trib|subtrib|ord|subsp|subspec|ssp|subvar|var|forma|f)\.?(?:(?-u:\s+)n(?:ov[a-z]*)?\.?)?$").unwrap()
+});
+
+/// A note ending in "nova" with all its letters.
+static NOVA_WRITTEN_OUT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?-u:\s)nov(?:a|um|us)$").unwrap());
+
+/// The note on a new species, genus or hybrid (group 1) in brackets.
+static BRACKETED_NOVA_NOTE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?-u:\s*)[\[(]((?:notho)?(?:sp|gen|var)\.(?-u:\s*)nov\.?)[\])]").unwrap()
+});
+
+/// `Chassalia dekoningii (sp. nov.) O. Lachenaud`, `Mentha ×smithiana Smith (nothosp. nov.)`: the
+/// steps after this one know the note without its brackets, which became an author.
+fn unbracket_nova_note(s: String) -> String {
+    match BRACKETED_NOVA_NOTE.captures(&s) {
+        Some(caps) => {
+            let all = caps.get(0).unwrap().range();
+            format!("{} {}{}", &s[..all.start], &caps[1], &s[all.end..])
+        }
+        None => s,
+    }
+}
+
+/// Splits [`STATUS_NOTES`] off the end of `s`: the text before them and the notes.
+fn split_status_notes(s: &str) -> Option<(&str, &str)> {
+    let caps = STATUS_NOTES.captures(s)?;
+    let notes = caps.get(1).unwrap().as_str();
+    if !NEW_STATUS_NOTE.is_match(notes) {
+        return None;
+    }
+    let before = java_trim(&s[..caps.get(0).unwrap().start()]);
+    Some((before.trim_end_matches([',', ';']), notes))
+}
+
+/// A binomial with its author or none, no infraspecific epithet: what a `subsp. nov.` after it
+/// names has none yet.
+static BARE_BINOMIAL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^\p{Lu}\p{Ll}+(?-u:\s+)(?:\(\p{Lu}\p{Ll}+\)(?-u:\s+))?\p{Ll}[\p{Ll}\-]+(?:(?-u:\s+)[(\p{Lu}][^\p{Ll}]*(?:\p{Ll}[^\s]*)?.*)?$")
+        .unwrap()
+});
+
+/// A rank marker or an epithet after the author of the species.
+static INFRASPECIFIC_PART: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?-u:\s)(?:subsp|ssp|var|subvar|f|fo|forma|ab|morph|natio)\.?(?-u:\s+)\p{Ll}{2}")
+        .unwrap()
+});
+
+/// A genus (group 1), its subgenus in brackets (group 2) and an author (group 3).
+static SUBGENUS_WITH_AUTHOR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\p{Lu}\p{Ll}+)(?-u:\s+)\((\p{Lu}\p{Ll}+)\)((?-u:\s+)[(\p{Lu}].*)?$").unwrap()
+});
+
+/// The notes on a new rank or status that [`strip_nom_note`] did not know. `Aus bus subsp. cus
+/// Smith, 1990, subsp. nov.` lost its epithet to `nov`; `Smith stat. rev.` was the author `Smith
+/// stat.`; a list with commas went to `unparsed`. The new subspecies of a binomial, `Heliconius
+/// timareta subsp. nov.`, is not named yet: an informal name, as `Abies sp. nov.` is.
+fn strip_status_notes(ctx: &mut ParseContext, s: String) -> String {
+    let Some((before, notes)) = split_status_notes(&s) else {
+        return s;
+    };
+    if before.is_empty() {
+        return s;
+    }
+    let single = NOTE_RANK
+        .captures(notes)
+        .filter(|_| !notes.contains([',', '&']) && !notes.contains(" et "))
+        .map(|c| c[1].to_lowercase());
+    // "ssp. n." of an unnamed subspecies is its designation, as in `strip_nom_note`
+    let infraspecific = single.as_deref().filter(|r| {
+        matches!(
+            *r,
+            "subsp" | "subspec" | "ssp" | "var" | "subvar" | "forma" | "f"
+        )
+    });
+    let unnamed = infraspecific.is_some()
+        && BARE_BINOMIAL.is_match(before)
+        && !INFRASPECIFIC_PART.is_match(before);
+    // Written out, "nova" is an epithet there, as every such name in GBIF has it: the autonym "Arabis
+    // nova subsp. nova", "Dalea cylindrica var. nova (Ulbr.) Barneby".
+    if unnamed && (NOVA_ABBREVIATED.is_match(notes) || NOVA_WRITTEN_OUT.is_match(notes)) {
+        return s;
+    }
+    ctx.name.add_nomenclatural_note(&normalise_nom_note(notes));
+    if let (true, Some(rank)) = (unnamed, infraspecific) {
+        // not "f.", which behind an author is the son: "L. f."
+        let notho = if notes.starts_with("notho") {
+            "notho"
+        } else {
+            ""
+        };
+        return match rank {
+            "f" => format!("{before} {notho}forma"),
+            _ => format!("{before} {notho}{rank}."),
+        };
+    }
+    let uninomial = before
+        .split_whitespace()
+        .nth(1)
+        .is_none_or(|w| w.starts_with(|c: char| c.is_uppercase() || c == '('));
+    if ctx.name.rank == Rank::Unranked && uninomial {
+        match single.as_deref() {
+            Some("subgen" | "subg") => {
+                if let Some(caps) = SUBGENUS_WITH_AUTHOR.captures(before) {
+                    let author = caps.get(3).map_or("", |a| a.as_str());
+                    return format!("{} subgen. {}{author}", &caps[1], &caps[2]);
+                }
+            }
+            Some("gen") => ctx.name.rank = Rank::Genus,
+            Some("fam") => ctx.name.rank = Rank::Family,
+            Some("subfam") => ctx.name.rank = Rank::Subfamily,
+            Some("superfam") => ctx.name.rank = Rank::Superfamily,
+            Some("trib") => ctx.name.rank = Rank::Tribe,
+            Some("subtrib") => ctx.name.rank = Rank::Subtribe,
+            Some("ord") => ctx.name.rank = Rank::Order,
+            _ => {}
+        }
+    }
+    before.to_string()
+}
+
+/// A surname like the first word of a note, and not one: `(Orth, 1978)`, `(Orth et al., 1978)`,
+/// `(Comb)`. The bracket is a basionym's (#222 for one without it).
+static NOTE_LIKE_SURNAME: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:Orth|Comb|Nom|Typ)(?:$|(?-u:[\s,]+)(?:\d|&|et(?-u:\b)|and(?-u:\b)|\p{Lu})|(?-u:\s*)&)").unwrap()
+});
+
+/// The first [`BRACKETED_NOM_NOTE`] of `s` that is no surname in a basionym's bracket.
+fn find_bracketed_nom_note(s: &str) -> Option<regex::Captures<'_>> {
+    BRACKETED_NOM_NOTE
+        .captures(s)
+        .filter(|caps| !NOTE_LIKE_SURNAME.is_match(java_trim(&caps[1])))
+}
+
 /// Java BRACKETED_NOM_NOTE (StripAndStash.java:61-63):
 /// `\s*[\[\(]\s*((?:nom|comb|orth|typ)\b[^\]\)]*)[\]\)]\s*$`, `Pattern.CASE_INSENSITIVE`, plus the
 /// spelled-out "nomen" (`SCHLEGEL 1826 (nomen nudum)`, which Java read as an author).
@@ -4385,19 +5438,18 @@ static BRACKETED_NOM_NOTE: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Java `StripAndStash.stripBracketedNomNote` (StripAndStash.java:1140-1150). A trailing
 /// bracketed/parenthesised nom-note ("[nom. et typ. cons.]", "(nom. nud.)",
-/// "[orth. error]") OVERWRITES `nomenclaturalNote` — Java calls the plain setter here
-/// (`ctx.name.setNomenclaturalNote(...)`, no null-check/append), UNLIKE `strip_nom_note`
-/// (step 30, later in run-order) which appends. Also strips at most ONE trailing comma
+/// "[orth. error]") is appended to `nomenclaturalNote`, which a step before this one may have set
+/// (Java, without such a step, called the plain setter). Also strips at most ONE trailing comma
 /// left dangling before the bracket — a single `if`, not the `while` loop
 /// `stash_synonym_bracket` uses.
 fn strip_bracketed_nom_note(ctx: &mut ParseContext, s: String) -> String {
-    if let Some(caps) = BRACKETED_NOM_NOTE.captures(&s) {
+    if let Some(caps) = find_bracketed_nom_note(&s) {
         let raw = java_trim(caps.get(1).unwrap().as_str()).to_string();
         // "U. Braun (ined.)": unpublished, as the unbracketed "ined." is
         if MANUSCRIPT_KEYWORD.is_match(&raw) {
             ctx.name.manuscript = true;
         }
-        ctx.name.nomenclatural_note = Some(normalise_nom_note(&raw));
+        ctx.name.add_nomenclatural_note(&normalise_nom_note(&raw));
         let match_start = caps.get(0).unwrap().start();
         let mut kept = java_trim(&s[..match_start]).to_string();
         if kept.ends_with(',') {
@@ -4446,17 +5498,21 @@ fn strip_bracketed_nom_note(ctx: &mut ParseContext, s: String) -> String {
 /// lower-case word behind it is a surname: "Fisher & Orth, 1978" (#222), while "Orth. var." is a
 /// note. Rust-only as well: "ined." after a comma and the year right after
 /// the note, "W.J. Kress, sp. nov., ined. 2013", where "sp." became an author (#220). And a comma
-/// between the note and the authors, "Heptapterus carmelitanorum sp. nov., Azevedo-Santos, Deprá".
+/// between the note and the authors, "Heptapterus carmelitanorum sp. nov., Azevedo-Santos, Deprá",
+/// or a basionym author, "Aus bus comb. nov. (Smith) Jones", where "comb" became an epithet. And the
+/// ranks of hybrids, "nothosp. nov.", the "nothosp" of which became an epithet too.
 static NOM_NOTE: LazyLock<FancyRegex> = LazyLock::new(|| {
     FancyRegex::new(concat!(
         r"(?:\s+|(?<=,))(",
         r"(?i:nomen\s+(?:nudum|novum|dubium|oblitum|illegitimum|invalidum|conservandum|rejiciendum|protectum|inquirendum)\b\.?)",
-        r"|(?!Orth(?![.\p{L}]|\s+[a-z]))(?i:nom|comb|orth|nomen)\b\.?(?:(?!\s+in\s+\p{Lu})[\s.&]*[a-z][a-z.]*)*+",
-        r"|(?i:sp|spec|gen|fam|var|form)\b\.?\s*(?i:nov)\b\.?(?:,?\s+ined\b\.?)?(?:\s+(?i:sp|spec|gen|fam|var|form)\b\.?\s*(?i:nov)\b\.?(?:,?\s+ined\b\.?)?)*",
-        r"|(?i:nov)\b\.?\s+(?i:sp|spec|gen|fam|var|form)\b\.?",
-        r"|(?:sp|gen|subsp|ssp)\.\s*n\b\.?|n\.\s*(?:sp|gen|subsp|ssp)\b\.?|nsp\b\.?",
+        r"|(?!(?:Orth|Comb|Nom)(?![.\p{L}]|\s+[a-z]))(?i:nom|comb|orth|nomen)\b\.?(?:(?!\s+(?:in\s+\p{Lu}|(?:non|nec|sensu|sec|fide|emend|ex|for|of|vs|pro(?!\s+(?:parte|p)\b|\s*$))\b))[\s.&]*[a-z][a-z.]*)*+",
+        r"(?:\s+(?:pro|for|of|vs\.?)\s+(?!parte\b)\p{Lu}.*|,?\s*\(?(?:IC[BZ]?N\s+)?(?i:arts?\.|arts)\s*\d[\d.]*(?:\([a-z0-9]\))?(?:\s*(?:,|&|et|and)\s*\d[\d.]*)*\)?)?",
+        r"|(?:(?:notho)?(?i:gen|fam|sp|subsp|ssp)\b\.?\s*(?:et|and|&)\s*)?(?:notho)?(?i:sp|spec|gen|fam|var|form)\b\.?\s*(?i:nov)\b\.?(?:,?\s+ined\b\.?)?(?:\s+(?:notho)?(?i:sp|spec|gen|fam|var|form)\b\.?\s*(?i:nov)\b\.?(?:,?\s+ined\b\.?)?)*",
+        r"|(?i:nov)\b\.?\s+(?i:sp|spec|gen|fam|var|form)\b\.?|notho(?:sp|gen)\b\.?\s*nova\b",
+        r"|(?:notho)?(?:sp|gen|subsp|ssp)\.\s*n\b\.?|n\.\s*(?:sp|gen|subsp|ssp)\b\.?|nsp\b\.?",
+        r"|stat\.\s*(?:(?:et|&)\s+comb\.\s*)?(?:nov|rev)\b\.?",
         r"|(?:in\s+obs\b\.?,?\s*)?pro\s+syn\b\.?",
-        r")\s*(?=$|,?\s*\d{4}\b|,\s*non(?:n\.?)?\b|,\s*nec\b|,\s*emend\b|,\s*sensu\b|,\s*auctt?\b|,\s*fide\b|\s+in\s+\p{Lu}|\s+\(.*\)\s*\.?\s*$|,?\s+\p{Lu})",
+        r")\s*(?=$|,?\s*\d{4}\b|,\s*non(?:n\.?)?\b|,\s*nec\b|,\s*emend\b|,\s*sensu\b|,\s*auctt?\b|,\s*fide\b|\s+(?:non|nec|sensu|sec|fide|emend|ex)\b|\s+\[|\s+in\s+\p{Lu}|\s+\(.*\)\s*\.?\s*$|\s+\([^()]*\p{Lu}[^()]*\)\s*(?:\p{Ll}{1,3}\s+){0,2}\p{Lu}|,?\s+\p{Lu})",
     ))
     .unwrap()
 });
@@ -4465,12 +5521,14 @@ static NOM_NOTE: LazyLock<FancyRegex> = LazyLock::new(|| {
 /// `UNICODE_CHARACTER_CLASS`. Has `\b`/`\s` and an unescaped wildcard `.*` -> atom-only
 /// scoping (not whole-wrap). Called via `.matches()` -> trailing `$` added.
 static SP_NOV_PREFIX: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)^(?:sp|spec)(?-u:\b)\.?(?-u:\s+)nov.*$").unwrap());
+    LazyLock::new(|| Regex::new(r"(?i)^(?:notho)?(?:sp|spec)(?-u:\b)\.?(?-u:\s*)nov.*$").unwrap());
 
 /// The "n." spelling of a nova note, "sp. n." or "n. sp." or "nsp", matched by [`NOM_NOTE`].
 static NOVA_ABBREVIATED: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:(?:sp|gen|subsp|ssp)\.\s*n\b\.?|n\.\s*(?:sp|gen|subsp|ssp)\b\.?|nsp\.?)$")
-        .unwrap()
+    Regex::new(
+        r"^(?:(?:notho)?(?:sp|gen|subsp|ssp)\.\s*n\b\.?|n\.\s*(?:sp|gen|subsp|ssp)\b\.?|nsp\.?)$",
+    )
+    .unwrap()
 });
 
 /// Java SINGLE_TITLE_WORD (StripAndStash.java:340): `^[\p{Lu}][\p{Ll}]+$`, no flags.
@@ -4493,7 +5551,29 @@ static MANUSCRIPT_KEYWORD: LazyLock<Regex> =
 /// `Pattern.CASE_INSENSITIVE`. Has `\b`, no `\p{...}`, no unescaped wildcard -> whole
 /// pattern ASCII-scoped (leading `^` left outside the wrap).
 static NOM_NOTE_RANK_HINT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)^(?-u:(gen|fam|var|form|sp|spec)\b\.?)").unwrap());
+    LazyLock::new(|| Regex::new(r"(?i)^(?-u:(?:notho)?(gen|fam|var|form|sp|spec)\b\.?)").unwrap());
+
+/// An author's year, not in brackets.
+static ENDS_IN_AUTHOR_YEAR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\p{L}\.?,?(?-u:\s+)(?-u:1[5-9]\d\d|20\d\d)[a-z]?,?$").unwrap());
+
+/// Is what stands `after` a nomenclatural note its own author? The authorship `before` it is complete
+/// with its year, so whoever follows gave the name its status and is no co-author: `Amoebidae
+/// Ehrenberg, 1838, stat. nov. Page, 1987`.
+fn is_author_of_note(before: &str, after: &str) -> bool {
+    after.starts_with(char::is_uppercase) && ENDS_IN_AUTHOR_YEAR.is_match(before)
+}
+
+/// Are there authors `before` a nomenclatural note and a full authorship, basionym and all, `after` it?
+fn cites_authors_again(before: &str, after: &str) -> bool {
+    let after = java_trim(after);
+    after.starts_with('(')
+        && !after.trim_end_matches('.').ends_with(')')
+        && java_trim(before)
+            .rsplit(char::is_whitespace)
+            .next()
+            .is_some_and(|w| w.contains(char::is_uppercase) || w.ends_with([')', '.']))
+}
 
 /// Java `StripAndStash.stripNomNote` (StripAndStash.java:1152-1195). The general
 /// nom/comb/orth/nomen/sp.nov./pro-syn. keyword tail — the LAST-resort, most general
@@ -4535,6 +5615,11 @@ fn strip_nom_note(ctx: &mut ParseContext, s: String) -> String {
     if comma_capital && !after_epithet {
         return s;
     }
+    // so does a basionym's bracket: "Aus bus comb. nov. (Smith) Jones", but "Aus bus Smith comb. nov.
+    // (Smith) Jones" cites the authors twice
+    if cites_authors_again(&s[..match_start], &s[match_end..]) {
+        return s;
+    }
     // A "sp. n." / "n. sp." before a specimen code, or after a bare genus with anything behind it,
     // is a provisional name's designation, kept whole for its phrase ("Heteropriapulus sp. n.
     // AAA-2017", "Amrasca (Amrasca) sp. n. VN1", "Aphonopelma sp. n. Guatemala"), and so is a new
@@ -4563,10 +5648,13 @@ fn strip_nom_note(ctx: &mut ParseContext, s: String) -> String {
         return s;
     }
     let norm = normalise_nom_note(&raw);
-    ctx.name.add_nomenclatural_note(&norm);
-
     let before = java_trim(&s[..match_start]).to_string();
     let after = java_trim(&s[match_end..]);
+    if is_author_of_note(&before, after) {
+        ctx.name.add_nomenclatural_note(&format!("{norm} {after}"));
+        return before.trim_end_matches(',').to_string();
+    }
+    ctx.name.add_nomenclatural_note(&norm);
     // the comma between the note and the authors goes with the note: "sp. nov., Azevedo-Santos"
     let after = match after.strip_prefix(',').map(java_trim) {
         Some(authors) if authors.starts_with(char::is_uppercase) => authors,
@@ -4758,15 +5846,34 @@ static NOT_VALIDLY_PUBLISHED: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
+/// A remark on the status of the name after its authors, without the `nom.` that would mark it:
+/// `Gand., opus utique oppr.` (a suppressed work, ICN Art. 34), `Kosterm., Later homonym of a fossil
+/// name.`, `Jones isonym`, `Smith [preocc.]`, `Ruiz & Pav., no type indicated.`. Rust-only: each was
+/// one more author, or part of the last.
+static STATUS_REMARK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?i)(?:^|(?-u:[\s,;]*\s))[\[(]?(",
+        r"op(?:us|era|\.)(?-u:\s+)utique(?-u:\s+)oppr(?:\.|essum|essa)?",
+        r"|(?:(?:later|earlier|junior|senior|primary|secondary)(?-u:\s+)){0,2}homonym(?:(?-u:\s+)of(?-u:\s+)[^()\[\]\d]{3,60})?\.?",
+        r"|isonym\.?|pra?eocc(?:upied|\.)?",
+        r"|(?:no|without)(?-u:\s+)type(?:(?-u:\s+)(?:indicated|designated|cited))?\.?",
+        r")[\])]?(?-u:\s*)$",
+    ))
+    .unwrap()
+});
+
 fn strip_not_validly_published(ctx: &mut ParseContext, s: String) -> String {
     strip_not_validly_published_note(&s, &mut ctx.name)
 }
 
-/// Moves a trailing [`NOT_VALIDLY_PUBLISHED`] status into the nomenclatural note, verbatim — once:
+/// Moves a trailing [`NOT_VALIDLY_PUBLISHED`] status or [`STATUS_REMARK`] into the nomenclatural note, verbatim — once:
 /// sources repeat it in the separate authorship. The status always follows an author or a name,
 /// so no padding is needed.
 pub(crate) fn strip_not_validly_published_note(s: &str, name: &mut ParsedName) -> String {
-    if let Some(caps) = NOT_VALIDLY_PUBLISHED.captures(s) {
+    if let Some(caps) = NOT_VALIDLY_PUBLISHED
+        .captures(s)
+        .or_else(|| STATUS_REMARK.captures(s))
+    {
         let note = caps.get(1).unwrap().as_str();
         if !name
             .nomenclatural_note
@@ -4823,7 +5930,7 @@ fn strip_trailing_species_word(_ctx: &mut ParseContext, s: String) -> String {
 /// ("Angelica p. min. p.", #136).
 static PRO_PARTE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)(?-u:(?:\s*,\s*|\s+)(?:pro(?:\s+(?:max|maj|min)\.?)?\s+parte|p\.\s*(?:(?:max|maj|min)\.\s*)?p\.[A-Z]?)\s*)$",
+        r"(?i)(?-u:(?:\s*,\s*|\s+)(?:in\s+part|partim|pro(?:\s+(?:max|maj|min)\.?)?\s+parte|p\.\s*(?:(?:max|maj|min)\.\s*)?p\.[A-Z]?)\s*)$",
     )
     .unwrap()
 });
@@ -4880,7 +5987,7 @@ fn strip_pro_sp_annotation(_ctx: &mut ParseContext, s: String) -> String {
 /// (Approved Lists 1980) emend. Kim 2000`, 301 rows), which Java left for the authors.
 static APPROVED_LISTS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)(?-u:\s*\(\s*Approved\s+Lists,?\s+(\d{4})\s*\)\s*\.?\s*)(?:,?(?-u:\s*)(emend\b.*))?$",
+        r"(?i)(?-u:(?:\s*\(|,?\s+)\s*Approved\s+Lists,?\s+(\d{4})\s*\)?\s*\.?\s*)(?:,?(?-u:\s*)(emend\b.*))?$",
     )
     .unwrap()
 });
@@ -4995,6 +6102,12 @@ static CAPITALISED_ET_AL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(\s)(?:Et|ET|et)(?-u:\s+)(?:Al|AL)\b\.?|(\s)(?:Et|ET)(?-u:\s+)al\b\.?").unwrap()
 });
 
+/// "And others" written out, in Latin, English or Spanish: `Smith et alii`, `Smith and others`, `Smith
+/// y col.` The last word was an author.
+static AND_OTHERS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?-u:\s+)(?:(?:and|&|et)(?-u:\s+)(?:others\b|alii\b|aliis\b|coll?\.)|y(?-u:\s+)(?:col\.|cols\.|otros\b))").unwrap()
+});
+
 /// Spell a glued [`GLUED_ET_AL`] or a [`CAPITALISED_ET_AL`] as "et al.", which the authorship
 /// parser reads as the closing "al." author — the "&"/"and" some sources put in front of it is
 /// then read as the "et".
@@ -5005,9 +6118,8 @@ fn normalise_glued_et_al(_ctx: &mut ParseContext, s: String) -> String {
 /// [`normalise_glued_et_al`] for any string — also run on a separately supplied authorship.
 fn normalise_glued_et_al_str(s: &str) -> String {
     let s = GLUED_ET_AL.replace_all(s, "${1}et al.");
-    CAPITALISED_ET_AL
-        .replace_all(&s, "${1}${2}et al.")
-        .into_owned()
+    let s = CAPITALISED_ET_AL.replace_all(&s, "${1}${2}et al.");
+    AND_OTHERS.replace_all(&s, " et al.").into_owned()
 }
 
 // ---- Step 38: stripColonConceptReference ----
@@ -5566,6 +6678,15 @@ fn strip_sensu_stricto_ss(ctx: &mut ParseContext, s: String) -> String {
             if !name.is_empty() && INDET_AFTER_SENSU.is_match(junk) {
                 return format!("{name} {junk}");
             }
+            // nor the authorship straight behind the epithet, as in `strip_sensu_lato_remainder`
+            let after_epithet = !name.contains(' ')
+                || name
+                    .split_whitespace()
+                    .last()
+                    .is_some_and(|w| w.chars().all(char::is_lowercase));
+            if after_epithet && AUTHORSHIP_START.is_match(junk) {
+                return format!("{name} {junk}");
+            }
             ctx.set_pending_unparsed(junk);
         }
         return name.to_string();
@@ -5631,7 +6752,7 @@ static TAX_NOTE: LazyLock<Regex> = LazyLock::new(|| {
         r"|according(?-u:\s+)to(?-u:\s+)\p{Lu}.*",
         r"|excl\.(?-u:\s+).*",
         r"|incl\.(?-u:\s+).*",
-        r"|ss\b\.?(?-u:\s+).*",
+        r"|(?-i:ss)\b\.?(?-u:\s+).*",
         r"|(?-i:s\.(?-u:\s*)(?:l|st|str|stricto|restr|lat|lato|latiss|latissimo|ampl)\.?|sl\.?)",
         r"|(?-i:s\.(?-u:\s*)(?:(?:auct|ss\.|\p{Lu}).*)?)",
         r"|(?-i:sens\.(?-u:\s*)(?:str|lat|l|ampl)\.?)",
@@ -5846,6 +6967,9 @@ fn find_tax_note(s: &str, authorship_only: bool) -> Option<(usize, usize)> {
                 && !IN_CITATION_START.is_match(&s[..whole.start()])
                 && !INDET_MARKER_WORD.is_match(last_word)
                 && !CORPORATE_WORD.is_match(last_word)
+                // a title, "Smith, Journal of Zoology, 1900", not a surname that is one too
+                && !(prefix.trim_end_matches(last_word).trim_end().ends_with(',')
+                    && in_citation::opens_title(&last_word.to_lowercase(), "of"))
         } else {
             true
         };
@@ -6033,11 +7157,12 @@ static NOTE_INFRASPECIFIC_TAIL: LazyLock<Regex> = LazyLock::new(|| {
 /// as `SIC`/`CORRIG` in batch 2 (`strip_sic_and_corrig`'s doc comment).
 ///
 /// Rust-only (#263): also `aggr.`, `grp`, the French `groupe` and German `Gruppe`, a capitalised
-/// `Species-Group`, and, in lower case only, `coll.` (collective species, `Coll.` is Collins), `gr.`
+/// `Species-Group`, `subgroup`, `subcomplex` and `supercomplex` (`Drosophila melanogaster species
+/// subgroup`), and, in lower case only, `coll.` (collective species, `Coll.` is Collins), `gr.`
 /// (`Gr.` is Gray) and `cplx`. Group 1 is the marker word.
 static AGGREGATE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?-u:(?:\s+((?i:agg\.?|aggr\.?|aggregate|species\s*-?\s*group|species\s*-?\s*complex|group|complex|superspecies|supersp\.?|grp\.?|groupe|gruppe)|coll\.?|gr\.?|cplx\.?)|(?i:\s*-\s*group|\s*-\s*aggregate))\s*)$",
+        r"(?-u:(?:\s+((?i:agg\.?|aggr\.?|aggregate|(?:species\s*-?\s*)?(?:(?:sub)?group|(?:sub|super)?complex)|superspecies|supersp\.?|grp\.?|groupe|gruppe)|coll\.?|gr\.?|cplx\.?)|(?i:\s*-\s*group|\s*-\s*aggregate))\s*)$",
     )
     .unwrap()
 });
@@ -6061,6 +7186,10 @@ fn strip_aggregate_suffix(ctx: &mut ParseContext, s: String) -> String {
         // capitalised word `gr.` is a grex (`Paphiopedilum Maudiae gr.`). Nor after a connector or
         // a particle: `Aspöck, Aspöck, and Gruppe`.
         let marker = caps.get(1).map_or("", |g| g.as_str());
+        // "in coll.", in the collection: a name not published, no aggregate
+        if marker.starts_with("coll") && rest.ends_with(" in") {
+            return s;
+        }
         if ["groupe", "gruppe", "gr", "gr."]
             .iter()
             .any(|w| marker.eq_ignore_ascii_case(w))
@@ -6090,13 +7219,30 @@ fn strip_aggregate_suffix(ctx: &mut ParseContext, s: String) -> String {
         // Rust-only: after a genus alone (or with its subgenus) `agg.` is kept, so that
         // NameTokens reads the aggregate of an unnamed species as it reads `Genus sp.`:
         // `Taraxacum agg.`, `Acalitus (Aus) agg.` Stripped, the genus was left with no trace of
-        // the marker. Not `aggregate`, an epithet too: `Rumphella aggregate`.
-        if super::name_tokens::is_aggregate_marker(m.as_str().trim().trim_end_matches('.'))
+        // the marker. So are `Taraxacum species group` and `aggregate`, which with an author is an
+        // epithet there: `Rumphella aggregate` + `Bayer, 1955`. Without one, `Callitriche
+        // aggregate`, it is the marker.
+        let marker = m.as_str().trim().trim_end_matches('.');
+        if (super::name_tokens::is_aggregate_marker(marker)
+            || marker == "aggregate"
+            || marker.starts_with("species "))
             && !rest.is_empty()
+            // a separate authorship, "L. agg.": the name string has the epithet already
+            && ctx.name.specific_epithet.is_none()
             && rest
                 .split_whitespace()
                 .all(|w| w.starts_with(|c: char| c.is_uppercase() || c == '('))
         {
+            let authored = ctx
+                .authorship_input
+                .as_deref()
+                .is_some_and(|a| !java_trim(a).is_empty());
+            if marker == "aggregate" && !authored && !rest.contains(' ') {
+                ctx.name.phrase = Some(marker.to_string());
+                ctx.name.type_ = NameType::Informal;
+                ctx.name.rank = Rank::SpeciesAggregate;
+                return rest.to_string();
+            }
             return s;
         }
         ctx.aggregate = true;
@@ -6153,6 +7299,7 @@ static PUBLISHED_PAGE: LazyLock<Regex> = LazyLock::new(|| {
 /// cleanly (Java's own comment).
 fn strip_published_page(ctx: &mut ParseContext, s: String) -> String {
     let s = strip_bracketed_page(ctx, s);
+    let s = stash_plates(ctx, s);
     if let Some(caps) = PUBLISHED_PAGE
         .captures(&s)
         .or_else(|| ABBREVIATED_PAGE.captures(&s))
@@ -6166,7 +7313,9 @@ fn strip_published_page(ctx: &mut ParseContext, s: String) -> String {
         // `irmng:1017387` into page 1017387. Requiring the year keeps every genuine citation --
         // including the tight `1933:54`, which no spacing rule could separate from `CAG:21` -- and
         // leaves the identifiers intact for the phrase/tag machinery downstream.
-        if !ends_with_year_citation(&s[..whole.start()]) {
+        if !ends_with_year_citation(&s[..whole.start()])
+            || ISSUE_AFTER_YEAR.is_match(&s[..whole.start()])
+        {
             return s;
         }
         ctx.name.published_in_page = Some(caps[1].to_string());
@@ -6191,8 +7340,38 @@ fn strip_published_page(ctx: &mut ParseContext, s: String) -> String {
 static TRAILING_YEAR_CITATION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?-u:\d{4})(?-u:[a-z])?[)\]]?(?-u:\s*)$").unwrap());
 
+/// A journal with an issue of four digits after the year of the name: `Smith, 2010, Zootaxa 1723`.
+/// Not the year of the issue, which follows an author and a comma.
+static ISSUE_AFTER_YEAR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\p{L}\.?,?\s+(?-u:(?:1[5-9]|20)\d\d[a-z]?)[.,;:]?\s+\p{Lu}[^\d,()]*[^\d,()\s]\s+(?-u:\d{4})\s*$").unwrap()
+});
+
 fn ends_with_year_citation(prefix: &str) -> bool {
     TRAILING_YEAR_CITATION.is_match(prefix)
+}
+
+/// Plates and figures at the end of a citation, after its year and perhaps its page: `Smith, 1900, p.
+/// 12, pl. 3, figs 1-4`. Group 1 what stays, group 2 the plates.
+static PLATES: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"^(.*(?-u:\d{4})[a-z]?[)\]]?(?:(?-u:\s*)(?:[,:](?-u:\s*)pp?\.|[,:]|pp?\.)(?-u:\s*)(?-u:\d+)(?:[-\x{2013}](?-u:\d+))?)?)",
+        r"(?-u:\s*),?(?-u:\s*)((?:pls?|figs?|tabs?|tt?|text-?figs?)\.?(?-u:\s*)(?-u:\d)(?:[\d\-\x{2013},&. a-z]|pls?|figs?)*)$",
+    ))
+    .unwrap()
+});
+
+/// See [`PLATES`]: they are left unparsed, as a figure alone was. An abbreviated `pl.` became an
+/// author, and with it the `p.` of the page.
+fn stash_plates(ctx: &mut ParseContext, s: String) -> String {
+    let Some(caps) = PLATES
+        .captures(&s)
+        // a specimen of an unnamed species: "Synbranchus sp. ANSP 197877 t3122"
+        .filter(|caps| !INDET_MARKER_WORD.is_match(&caps[1]))
+    else {
+        return s;
+    };
+    ctx.set_pending_unparsed(&caps[2]);
+    caps[1].to_string()
 }
 
 /// A trailing page citation written with `p.`/`pp.` instead of a colon: `Girault 1913, p.244`,
@@ -6245,8 +7424,9 @@ fn strip_bracketed_page(ctx: &mut ParseContext, s: String) -> String {
 /// end-anchored in Java (no trailing `$`), so this can in principle match anywhere in the
 /// string, not just at the very end — ported as-is (see the function doc below for why that
 /// matters to how the strip is applied).
-static IN_PRESS: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)(?-u:\s+in\s+press\b\.?)").unwrap());
+static IN_PRESS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(?-u:\s+(?:[(\[]\s*in\s+press\.?\s*[)\]]|in\s+press\b\.?))").unwrap()
+});
 
 /// Java `StripAndStash.stripInPress` (StripAndStash.java:1390-1400). A bare " in press"
 /// marker sets `manuscript = true` and APPENDS the literal "in press" to `nomenclaturalNote`
@@ -6327,14 +7507,14 @@ fn unquote_note(_ctx: &mut ParseContext, s: String) -> String {
 /// An in-citation opening its own bracket after the author, WoRMS-style with a colon: `Reid (in:
 /// Reid, Strayer, McArthur, Stibbe & Lewis), 1999`. Group 1 the author, group 2 the work.
 static IN_CITATION_IN_BRACKETS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(\p{L}[^()]*?)(?-u:\s*)\((?-u:\s*)(?:in|In)(?-u:\s*):?(?-u:\s+)(\p{Lu}[^()]*?)(?-u:\s*)\)").unwrap()
+    Regex::new(r"(\p{L}[^()\[\]]*?)(?-u:\s*)[(\[](?-u:\s*)(?:in|In)(?-u:\s*):?(?-u:\s+)(\p{Lu}[^()\[\]]*?)(?-u:\s*)[)\]]").unwrap()
 });
 
 /// Writes an [`IN_CITATION_IN_BRACKETS`] as the plain `Reid in Reid, Strayer, …, 1999` the
 /// in-citation steps split: the bracket was not recognised, its colon taken for a concept
 /// reference, and the authorship cut to `Reid (in` with the year lost (#96).
 fn unbracket_in_citation(_ctx: &mut ParseContext, s: String) -> String {
-    if !s.contains("(in") && !s.contains("(In") {
+    if !["(in", "(In", "[in", "[In"].iter().any(|b| s.contains(b)) {
         return s;
     }
     let Some(caps) = IN_CITATION_IN_BRACKETS.captures(&s) else {
@@ -6364,6 +7544,14 @@ static YEAR_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?-u:\d{4})[a
 
 // ---- Step 47: stripInAuthorInParens ----
 
+/// An author opening with a particle, up to its capital: "de Haan", "von Siebold", "van der Hoeven",
+/// "d'Archiac". Not "'t", "den" or "der", which make "in" part of a surname ("Man in 't Veld",
+/// "in den Bosch").
+const PARTICLE_AUTHOR: &str = concat!(
+    r"(?:(?:de|van|von|v\.|du|da|di|del|della|la|le|zu|zur)\s+(?:(?:der|den|dem|la|las|los)\s+)?",
+    r"|d')\p{Lu}",
+);
+
 /// Java IN_AUTHOR_IN_PARENS (StripAndStash.java:152-154):
 /// `\(([^()]*?)\s+(?:in|apud)\s+(\p{Lu}[^()]*?)\)`, `Pattern.UNICODE_CHARACTER_CLASS` -> keep
 /// default Unicode `\s`, ported verbatim. Both capture groups are LAZY (`[^()]*?`) — NO
@@ -6375,15 +7563,20 @@ static YEAR_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?-u:\d{4})[a
 /// author "anon." (step 37 has already lower-cased "Anon."), as in "(Swainson in Anon. 1837)",
 /// and the "in" may be capitalised, as in [`IN_AUTHOR`].
 static IN_AUTHOR_IN_PARENS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\(([^()]*?)\s+(?:in|In|apud)\s+((?:\p{Lu}|anon\.)[^()]*?)\)").unwrap()
+    Regex::new(&format!(
+        r"\(([^()]*?)\s+(?:in|In|apud)\s+((?:\p{{Lu}}|anon\.|{PARTICLE_AUTHOR})[^()]*?)\)"
+    ))
+    .unwrap()
 });
 
 /// Java IN_AUTHOR_YEAR (StripAndStash.java:241-242): `,?\s*(\d{3,4})\s*\.?\s*$`, no flags. Has
 /// `\s`/`\d`, no `\p{...}`, no unescaped wildcard -> whole pattern ASCII-scoped. Shared between
 /// `strip_in_author_in_parens` (this step) and `strip_in_author_citation` (step 48, below),
-/// same as Java's own single static field.
-static IN_AUTHOR_YEAR: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?-u:,?\s*(\d{3,4})\s*\.?\s*)$").unwrap());
+/// same as Java's own single static field. Of a range of years, group 2, the first is the name's, as
+/// in an authorship without a citation. Rust-only: Java took the last of `1880-1885`.
+static IN_AUTHOR_YEAR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?-u:,?\s*(\d{3,4}[a-z]?)(-\d{2,4}(?:,\s*\d{4}-\d{2,4})*)?\s*\.?\s*)$").unwrap()
+});
 
 /// Java `StripAndStash.stripInAuthorInParens` (StripAndStash.java:1402-1428). An "in
 /// <publication>" citation INSIDE a parenthesised basionym ("Hypsicera femoralis (Geoffroy in
@@ -6421,6 +7614,9 @@ fn strip_in_author_in_parens(ctx: &mut ParseContext, s: String) -> String {
             ctx.set_pending_in_authors(true, in_citation::team(&reference));
             let new_parens = match IN_AUTHOR_YEAR.captures(&reference) {
                 Some(ym) if !YEAR_4DIGIT.is_match(&bas_part) => {
+                    if ym.get(2).is_some() {
+                        ctx.name.add_warning(warnings::YEAR_INTERPRETED);
+                    }
                     format!("({bas_part}, {})", &ym[1])
                 }
                 _ => format!("({bas_part})"),
@@ -6444,16 +7640,20 @@ fn strip_in_author_in_parens(ctx: &mut ParseContext, s: String) -> String {
 /// Rust-only: the reference may also be the anonymous author "anon." (step 37 has already
 /// lower-cased "Anon."): "Swainson in Anon. 1837" -> author Swainson, publishedIn "anon. 1837".
 /// Rust-only as well: a capitalised "In" ("Leach In Bowdich, 1819"), as 1,251 ChecklistBank rows
-/// write it, every one of them a citation; Java read it as an author.
+/// write it, every one of them a citation; Java read it as an author. And an author opening with a
+/// particle ([`PARTICLE_AUTHOR`]): "Haime in d'Archiac & Haime, 1853".
 static IN_AUTHOR: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?-u:\s+)(?:in|In|apud)(?-u:\s+)((?:\p{Lu}[^\t\n\x0B\f\r ]|anon\.).*)$").unwrap()
+    Regex::new(&format!(
+        r"(?-u:\s+)(?:in|In|apud)(?-u:\s+)((?:\p{{Lu}}[^\t\n\x0B\f\r ]|anon\.|{PARTICLE_AUTHOR}).*)$"
+    ))
+    .unwrap()
 });
 
 /// Java IN_AUTHOR_PAREN_YEAR (StripAndStash.java:243): `\((\d{4})\)`, no flags. Has `\d`, no
 /// `\p{...}`, no unescaped wildcard (the parens are literal, escaped) -> whole pattern
 /// ASCII-scoped.
 static IN_AUTHOR_PAREN_YEAR: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?-u:\((\d{4})\))").unwrap());
+    LazyLock::new(|| Regex::new(r"(?-u:\((\d{4}[a-z]?)\))").unwrap());
 
 /// Java `StripAndStash.stripInAuthorCitation` (StripAndStash.java:1430-1462). A trailing " in
 /// <Author>" / " apud <Author>" tail ("Cantharus lineolatus Valenciennes in Cuvier &
@@ -6500,6 +7700,9 @@ fn strip_in_author_citation(ctx: &mut ParseContext, s: String) -> String {
             }
             if let Some(ym) = IN_AUTHOR_YEAR.captures(&reference) {
                 ctx.set_pending_publication_year(&ym[1]);
+                if ym.get(2).is_some() {
+                    ctx.name.add_warning(warnings::YEAR_INTERPRETED);
+                }
             }
             return java_trim(&s[..whole.start()]).to_string();
         }
@@ -6533,8 +7736,10 @@ fn ex_after_in(reference: &str) -> Option<(&str, &str)> {
 /// default Unicode `\s`, no ASCII scoping needed. LOOKBEHIND `(?<=\s)` (the author span must be
 /// preceded by whitespace, checked but not consumed) -> needs `fancy_regex` (the `regex` crate
 /// has no lookaround at all). Ported verbatim; IPNI's other form is [`strip_page_year_citation`]'s.
-static IPNI_CITATION: LazyLock<FancyRegex> =
-    LazyLock::new(|| FancyRegex::new(r"(?<=\s)[\p{Lu}][\p{L}.]+,\s+(.+\(\d{4}\))\.?\s*$").unwrap());
+static IPNI_CITATION: LazyLock<FancyRegex> = LazyLock::new(|| {
+    FancyRegex::new(r"(?:(?<=\s)[\p{Lu}][\p{L}.'\-]+,|(?<=\p{L}\.\s)f\.,?)\s+(.+\(\d{4}\))\.?\s*$")
+        .unwrap()
+});
 
 /// Java IPNI_EMBEDDED_NOM_NOTE (StripAndStash.java:247-251), `Pattern.CASE_INSENSITIVE` (no
 /// `UNICODE_CHARACTER_CLASS`, so Java's own `\s`/`\b`/`\d` here are ASCII-only). Trailing
@@ -6585,8 +7790,23 @@ static YEARS_ONLY: LazyLock<Regex> = LazyLock::new(|| {
 /// group 0 start at the author's own first letter, so truncating there would drop the author
 /// too) then a dangling comma left over from "Author., " is explicitly stripped.
 fn strip_ipni_citation(ctx: &mut ParseContext, s: String) -> String {
+    // The comma before the title is dispensable only where the title is one beyond doubt: "Hook. f.
+    // Fl. Brit. Ind. (1890)"
+    let has_title = |caps: &fancy_regex::Captures<str>| {
+        let title = caps.get(1).unwrap();
+        s[..title.start()].trim_end().ends_with(',') || {
+            let mut words = title
+                .as_str()
+                .split(|c: char| c == '.' || c.is_whitespace())
+                .filter(|w| !w.is_empty())
+                .map(str::to_lowercase);
+            let first = words.next().unwrap_or_default();
+            let second = words.next().unwrap_or_default();
+            in_citation::opens_title(&first, &second)
+        }
+    };
     let caps = match IPNI_CITATION.captures(&s) {
-        Ok(Some(c)) => c,
+        Ok(Some(c)) if has_title(&c) => c,
         _ => {
             let s = strip_page_year_citation(ctx, s);
             if ctx.name.published_in.is_some() {
@@ -6600,14 +7820,33 @@ fn strip_ipni_citation(ctx: &mut ParseContext, s: String) -> String {
             };
         }
     };
-    let group1 = caps.get(1).unwrap();
+    let mut group1 = caps.get(1).unwrap().range();
+    // The comma of "Smith, Jones & Black, Zootaxa 1234: 45 (2010)" parts two authors; the title
+    // starts after the last one.
+    if let Some(team) = TEAM_CONNECTOR.find_iter(&s[group1.clone()]).last() {
+        let after_team = group1.start + team.end();
+        if let Some(comma) = s[after_team..group1.end].find(", ") {
+            let title = after_team + comma + 2;
+            if in_citation::continues_authors(&s[group1.start..title])
+                && s[title..].starts_with(char::is_uppercase)
+            {
+                group1.start = title;
+            }
+        }
+    }
+    let cited = &s[group1.clone()];
     // A citation has a title: "Broun, 1909 (1910)" is a year with its imprint year in brackets
     // (ICZN Rec. 22A.2.3), whose "reference" `1909 (1910)` lost the actual year to the bracketed
     // one. Rust-only.
-    if YEARS_ONLY.is_match(group1.as_str()) {
+    // Nor is "Henssen & Wessels (1986)" one, but the team going on. A single word may be a title
+    // ("Phytotaxa (2010)").
+    let team = [" & ", " et ", " and "]
+        .iter()
+        .any(|and| cited.contains(and));
+    if YEARS_ONLY.is_match(cited) || (team && in_citation::continues_authors(cited)) {
         return s;
     }
-    let mut reference = java_trim(group1.as_str()).to_string();
+    let mut reference = java_trim(cited).to_string();
     if let Ok(Some(nm)) = IPNI_EMBEDDED_NOM_NOTE.captures(&reference) {
         let note_match = nm.get(1).unwrap();
         ctx.name
@@ -6623,7 +7862,7 @@ fn strip_ipni_citation(ctx: &mut ParseContext, s: String) -> String {
     if let Some(ym) = IPNI_YEAR.captures(&reference) {
         ctx.set_pending_publication_year(&ym[1]);
     }
-    let mut result = java_trim(&s[..group1.start()]).to_string();
+    let mut result = java_trim(&s[..group1.start]).to_string();
     if result.ends_with(',') {
         result.pop();
         result = java_trim(&result).to_string();
@@ -6698,7 +7937,7 @@ fn strip_page_year_citation(ctx: &mut ParseContext, s: String) -> String {
 /// Journal of Zoology 8(5): 563", "Kuntze 1891, Rev. Gen. 2: 946" (#147). Group 1 is the name and
 /// authorship up to the year, group 2 the reference.
 static REFERENCE_AFTER_YEAR: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(.*\d{4}\)?)(?-u:\s*),?(?-u:\s+)(\p{Lu}[^:\d()]*[\p{L}.](?-u:\s+)\d+(?-u:\s*)(?:\(\d+(?:[-\x{2013}]\d+)?\))?(?-u:\s*):(?-u:\s*)\d+(?:(?-u:\s*)[-\x{2013}](?-u:\s*)\d+)?)\.?(?-u:\s*)$")
+    Regex::new(r"^(.*\d{4}\)?)(?-u:\s*)[,.]?(?-u:\s+)(\p{Lu}[^:\d()]*[\p{L}.](?-u:\s+)\d+(?-u:\s*)(?:\(\d+(?:[-\x{2013}]\d+)?\))?(?-u:\s*):(?-u:\s*)\d+(?:(?-u:\s*)[-\x{2013}](?-u:\s*)\d+)?)\.?(?-u:\s*)$")
         .unwrap()
 });
 
@@ -6709,6 +7948,8 @@ fn strip_reference_after_year(ctx: &mut ParseContext, s: String) -> String {
         return s;
     };
     ctx.name.set_published_in(java_trim(&caps[2]));
+    // the year stands before the reference, and its first number is the volume: "Zootaxa 1723: 45"
+    ctx.name.published_in_year = None;
     java_trim(&caps[1]).to_string()
 }
 
@@ -6871,6 +8112,11 @@ fn strip_period_separated_reference(ctx: &mut ParseContext, s: String) -> String
         _ => return s,
     };
     let group1 = caps.get(1).unwrap();
+    // an abbreviated author of two words and co-authors: "Müll. Hal. et Kindb.", "Hand. Mazz. et
+    // Smith"
+    if in_citation::continues_authors(group1.as_str()) {
+        return s;
+    }
     let mut reference = java_trim(group1.as_str()).to_string();
     if reference.ends_with('.') {
         reference.pop();
@@ -6932,37 +8178,13 @@ static COMMA_PREFIXED_REFERENCE: LazyLock<Regex> = LazyLock::new(|| {
 /// publication year of the article, not a zoological/botanical author-year citation).
 /// Truncates to `pm.start(1)` (group 1's start, same "keep the author prefix" reasoning as
 /// steps 49/50) then strips a dangling trailing comma.
-/// The end of an author team, not a reference: capitalised names (with particles) joined by
-/// et / and / &, perhaps with a year — "Zhang et Yang, 1995", "Dubost and Heim de Balsac 1965",
-/// "Ortiz Jaureguizar et al. 1992". A reference has lower-case words and numbers of its own
-/// ("Journal of the Botanical Research Institute of Texas 4(2): 611").
-static AUTHOR_TEAM_TAIL: LazyLock<Regex> = LazyLock::new(|| {
-    let particle = r"(?:de|da|do|dos|van|von|der|den|du|le|la|di|del)";
-    let name = format!(
-        r"(?:{particle}\s+)*\p{{Lu}}[\p{{L}}'.\-]*(?:\s+(?:\p{{Lu}}[\p{{L}}'.\-]*|{particle}))*"
-    );
-    Regex::new(&format!(
-        r"^{name}(?:,\s+{name})*\s+(?:et|and|&)\s+(?:al\.?|{name})(?:(?:,\s*|\s+)\d{{4}}[a-z]?)?\.?$"
-    ))
-    .unwrap()
-});
-
-/// The end of an author list joined by commas alone, its authors with given names: "Sybren de
-/// Hoog, Ruoyu Li". Each name has at most three capitalised words besides its particles.
-static AUTHOR_LIST_TAIL: LazyLock<Regex> = LazyLock::new(|| {
-    let particle = r"(?:de|da|do|dos|van|von|der|den|du|le|la|di|del)";
-    let word = r"\p{Lu}[\p{L}'.\-]*";
-    let name = format!(r"(?:{particle}\s+)*{word}(?:\s+(?:{particle}\s+)*{word}){{0,2}}");
-    Regex::new(&format!(r"^{name}(?:,\s+{name})+$")).unwrap()
-});
-
 fn strip_comma_prefixed_reference(ctx: &mut ParseContext, s: String) -> String {
     if let Some(caps) = COMMA_PREFIXED_REFERENCE.captures(&s) {
         let group1 = caps.get(1).unwrap();
         let reference = java_trim(group1.as_str()).to_string();
         // co-authors, not a title: "Yali Li, Sybren de Hoog, Ruoyu Li" lost all but the first
-        // (#94)
-        if AUTHOR_TEAM_TAIL.is_match(&reference) || AUTHOR_LIST_TAIL.is_match(&reference) {
+        // (#94), "Humb., Bonpland et Kunth ex Spreng." too
+        if in_citation::continues_authors(&reference) {
             return s;
         }
         ctx.name.set_published_in(&reference);
@@ -7120,7 +8342,7 @@ static NOMENCLATURAL_STATUS_NOTE: LazyLock<Regex> = LazyLock::new(|| {
 /// `(in litteris)`, `[unpublished thesis]`.
 static MANUSCRIPT_NOTE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)^(?:ms|msc|ined|unpubl?|unpublished(?:(?-u:\s).*)?|in(?-u:\s+)litt(?:eris)?)\.?$",
+        r"(?i)^(?:ms|msc|ined|unpubl?|unpublished(?:(?-u:\s).*)?|in(?-u:\s+)(?:litt?|litteris|press|prep|preparation|sched|schedis|coll|herb|hort))\.?$",
     )
     .unwrap()
 });
@@ -7252,7 +8474,7 @@ static MANUSCRIPT_MARKER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&format!(r"(?i)(?-u:\s*,?\s+({MS_MARKERS})\s*)$")).unwrap());
 
 /// The alternatives of [`MANUSCRIPT_MARKER`] and [`STANDALONE_MS`].
-const MS_MARKERS: &str = r"ined\.?|ms\.?|msc\.?|unpublished|in\s+litt(?:\.|eris)?|in\s+lit\.|in\s+sched(?:\.|is)|(?-i:i\.\s?l\.)";
+const MS_MARKERS: &str = r"ined\.?|ms\.?|msc\.?|unpublished|unpubl\.?|in\s+litt(?:\.|eris)?|in\s+lit\.|in\s+sched(?:\.|is)|in\s+prep(?:\.|aration)?|in\s+(?:coll|herb|hort)\.|(?-i:i\.\s?l\.)";
 
 /// A manuscript marker before the year: "Schwager ms., 1866", "Grunow in litteris, 1863".
 static MANUSCRIPT_MARKER_BEFORE_YEAR: LazyLock<Regex> = LazyLock::new(|| {
@@ -7467,9 +8689,12 @@ fn supra_rank_marker(word: &str) -> Option<Rank> {
     match word {
         "subfam" | "subfamily" => Some(Rank::Subfamily),
         "trib" | "tribe" | "tribus" => Some(Rank::Tribe),
-        "subtrib" | "subtribe" => Some(Rank::Subtribe),
-        "supertrib" => Some(Rank::Supertribe),
-        "infratrib" => Some(Rank::Infratribe),
+        "subtrib" | "subtribe" | "subtribus" => Some(Rank::Subtribe),
+        "supertrib" | "supertribe" | "supertribus" => Some(Rank::Supertribe),
+        "infratrib" | "infratribe" | "infratribus" => Some(Rank::Infratribe),
+        "subfamilia" => Some(Rank::Subfamily),
+        "fam" | "family" | "familia" => Some(Rank::Family),
+        "superfam" | "superfamily" | "superfamilia" => Some(Rank::Superfamily),
         _ => None,
     }
 }
@@ -7485,7 +8710,7 @@ fn supra_rank_marker(word: &str) -> Option<Rank> {
 /// exposure to weigh, unlike some of the batch 2d fancy_regex patterns.
 static SUPRA_RANK_PREFIX: LazyLock<FancyRegex> = LazyLock::new(|| {
     FancyRegex::new(
-        r"(?i)^(?:([\p{Lu}][\p{L}]{2,})\s+)?((?:notho)?(?:subfam(?:ily)?|subtrib(?:e)?|supertrib|infratrib|trib(?:e|us)?))\.?\s+(?=([\p{Lu}][\p{L}]*))",
+        r"(?i)^(?:([\p{Lu}][\p{L}]{2,})\s+)?((?:notho)?(?:(?:sub|super)?fam(?:ily|ilia)?|(?:sub|super|infra)?trib(?:e|us)?))\.?\s+(?=([\p{Lu}][\p{L}]*))",
     )
     .unwrap()
 });
@@ -7503,10 +8728,13 @@ static SUPRA_RANK_PREFIX: LazyLock<FancyRegex> = LazyLock::new(|| {
 /// `rank=SUBTRIBE`, `uninomial=Scolochloinae` (the family prefix, when present, is
 /// discarded entirely, not preserved anywhere in the parsed output).
 /// A family-group name by its ending: a family, subfamily, tribe or subtribe of either code.
+/// Two letters are a stem: Apidae, Suidae, Boinae, Apini, Poeae.
 fn is_family_group(word: &str) -> bool {
-    ["aceae", "idae", "oideae", "eae", "inae", "ini"]
-        .iter()
-        .any(|e| word.len() > e.len() + 2 && word.ends_with(e))
+    [
+        "aceae", "oidea", "idae", "odae", "oideae", "eae", "inae", "ini",
+    ]
+    .iter()
+    .any(|e| word.len() >= e.len() + 2 && word.ends_with(e))
 }
 
 fn strip_supra_rank_prefix(ctx: &mut ParseContext, s: String) -> String {
@@ -7516,6 +8744,29 @@ fn strip_supra_rank_prefix(ctx: &mut ParseContext, s: String) -> String {
         // "tribus" is new here, and taken only before a capital ("Tribus chareae" is no tribe
         // the parser can tell)
         if marker == "tribus" && !epithet.starts_with(char::is_uppercase) {
+            return s;
+        }
+        // the markers Java did not know, only before a name: "Ausidae fam. nov.", "Aus family Smith"
+        let new_marker = matches!(
+            marker.as_str(),
+            "fam"
+                | "family"
+                | "familia"
+                | "superfam"
+                | "superfamily"
+                | "superfamilia"
+                | "subfamilia"
+                | "subtribus"
+                | "supertribe"
+                | "supertribus"
+                | "infratribe"
+                | "infratribus"
+        );
+        if new_marker
+            && (!epithet.starts_with(char::is_uppercase)
+                || epithet.len() < 3
+                || caps.get(1).is_some() && !is_family_group(epithet))
+        {
             return s;
         }
         // Within a genus a tribe is no tribe: Fries's tribus of Agaricus are unranked
@@ -7710,7 +8961,7 @@ static PHRASE_GENUS_SUBGENUS: LazyLock<Regex> =
 /// line, so it stays directly diffable against `StripAndStash.java`.
 static PHRASE_NAME: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"^([\p{Lu}][\p{Ll}]+(?:\s+\([\p{Lu}][\p{Ll}]+\))?(?:\s+[\p{Ll}]+)?(?:\s+[\p{Lu}][\p{L}.]+)*)",
+        r"^([\p{Lu}][\p{Ll}]+(?:\s+\([\p{Lu}][\p{Ll}]+\))?(?:\s+[\p{Ll}]+)?(?:\s+\([\p{Lu}][^()]*\))?(?:\s+(?:[\p{Lu}][\p{L}.\-]+|&|et|ex))*)",
         r"\s+(sp|spec|subsp|ssp|var|form|f)\.?",
         r"\s+(",
         r#"[\p{Lu}A-Z\d'"][^(]*\(.+\)[^$]*?"#,
@@ -7718,6 +8969,12 @@ static PHRASE_NAME: LazyLock<Regex> = LazyLock::new(|| {
         r")\s*$",
     ))
     .unwrap()
+});
+
+/// A binomial (group 1) and its author (group 2).
+static SPECIES_WITH_AUTHOR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\p{Lu}\p{Ll}+(?-u:\s+)(?:\(\p{Lu}\p{Ll}+\)(?-u:\s+))?\p{Ll}[\p{Ll}\-]+)(?-u:\s+)(\(?\p{Lu}.*)$")
+        .unwrap()
 });
 
 /// Java `StripAndStash.stashPhraseName` (StripAndStash.java:1595-1644). BOLD/specimen-style
@@ -7764,6 +9021,18 @@ fn stash_phrase_name(ctx: &mut ParseContext, s: String) -> String {
     // (`.contains(" ")`, `GENUS_SUBGENUS_TEST`, `PHRASE_GENUS_SUBGENUS`) even though
     // `prefix` was already fully collapsed-and-trimmed by `collapse_whitespace` above — a
     // defensive no-op given that, so it is not repeated at each site here.
+    // The author of a species before an infraspecific phrase is the species': "Acacia mutabilis R.Br.
+    // subsp. Young River (G.F.Craig 2052)". Put after the marker, as below, "R." was read as the
+    // letter of the subspecies.
+    if rank != Rank::Species {
+        if let Some(caps) = SPECIES_WITH_AUTHOR.captures(&prefix) {
+            ctx.pending_specific_author = Some(caps[2].to_string());
+            ctx.name.rank = rank;
+            ctx.name.type_ = NameType::Informal;
+            ctx.name.phrase = Some(phrase);
+            return caps[1].to_string();
+        }
+    }
     let author_start = find_author_start(&prefix);
     let prefix_is_genus_only = !prefix.contains(' ');
 
@@ -7881,11 +9150,14 @@ fn on_authorship(
 /// `or`, `/`), imprint years, hyphens and homoglyphs, angle-bracketed placeholders, HTML, `hort.`,
 /// the extinct dagger and a bracketed synonym (`[= Grislea L. 1753]`). In `run`'s order.
 pub(crate) fn strip_authorship_leading_steps(ctx: &mut ParseContext, s: String) -> String {
-    let steps: [fn(&mut ParseContext, String) -> String; 26] = [
+    let steps: [fn(&mut ParseContext, String) -> String; 29] = [
+        repair_citation_shapes,
+        strip_leading_rank_label,
         close_bracket_after_year,
         repair_colon_diacritics,
         flag_uncertain_authorship,
         strip_imprint_years,
+        settle_ex_citation,
         normalise_hyphens,
         replace_homoglyphs,
         strip_angle_bracket_authorship,
@@ -7993,6 +9265,10 @@ pub(crate) fn strip_authorship_markers(authorship: &str, name: &mut ParsedName) 
         s = remove_qmarks_between_letters(s);
     }
     s = repair_win1252_artefacts_name(name, s);
+    // the "agamosp. nov." of a new species. Padded: the marker needs whitespace before it
+    if s.contains("agamo") || s.contains("microsp") {
+        s = java_trim(&strip_apomict_prefix(name, format!(" {s}"))).to_string();
+    }
     // "Hort."/"hortus(a)" horticultural placeholder, lower-cased to the canonical "hort.".
     // Deliberately omits `CV_EX`/`HT_MARKER` (see the section doc comment).
     s = fancy_replace_all(&HORT_EX, &s, |_| "hort.".to_string());
@@ -8019,22 +9295,7 @@ pub(crate) fn strip_authorship_markers(authorship: &str, name: &mut ParsedName) 
     // 1878").
     s = unwrap_keyword_only_bracket(&s);
     s = move_homonym_note_behind_year(&s);
-    loop {
-        let caps = match BRACKETED_TAX_NOTE.captures(&s) {
-            Some(c) => c,
-            None => match PAREN_TAX_NOTE.captures(&s) {
-                Some(c) => c,
-                None => break,
-            },
-        };
-        let collapsed = WHITESPACE.replace_all(java_trim(caps.get(1).unwrap().as_str()), " ");
-        tail_notes.push(normalise_leading_auct(&collapsed));
-        s = java_trim(&s[..caps.get(0).unwrap().start()]).to_string();
-        while s.ends_with(',') {
-            s.pop();
-            s = java_trim(&s).to_string();
-        }
-    }
+    s = peel_bracketed_tax_notes(s, &mut tail_notes);
 
     // A leading parenthesised homonym citation "(non/nec/not ...)" followed by more text makes
     // the whole authorship a misapplied/taxonomic note rather than a basionym — capture it
@@ -8070,7 +9331,12 @@ pub(crate) fn strip_authorship_markers(authorship: &str, name: &mut ParsedName) 
 
     // Bracketed nom-notes "(nom. nud.)"/"[nom. cons.]" in the auxiliary authorship —
     // extract into nomenclaturalNote and drop from the string before tokenisation.
-    if let Some(caps) = BRACKETED_NOM_NOTE.captures(&s) {
+    s = java_trim(&unbracket_nova_note(s)).to_string();
+    if let Some((before, notes)) = split_status_notes(&s) {
+        name.add_nomenclatural_note(&normalise_nom_note(notes));
+        s = before.to_string();
+    }
+    if let Some(caps) = find_bracketed_nom_note(&s) {
         let raw = java_trim(caps.get(1).unwrap().as_str()).to_string();
         if MANUSCRIPT_KEYWORD.is_match(&raw) {
             name.manuscript = true;
@@ -8098,7 +9364,13 @@ pub(crate) fn strip_authorship_markers(authorship: &str, name: &mut ParsedName) 
             .strip_prefix(',')
             .map(java_trim)
             .filter(|t| t.starts_with(char::is_uppercase));
-        if !raw.is_empty() && (authors_after_comma.is_none() || before.is_empty()) {
+        if !raw.is_empty() && is_author_of_note(&before, after) {
+            name.add_nomenclatural_note(&format!("{} {after}", normalise_nom_note(&raw)));
+            s = before.trim_end_matches(',').to_string();
+        } else if !raw.is_empty()
+            && (authors_after_comma.is_none() || before.is_empty())
+            && !cites_authors_again(&before, after)
+        {
             let norm = normalise_nom_note(&raw);
             name.add_nomenclatural_note(&norm);
             let after = authors_after_comma.unwrap_or(after).to_string();
@@ -8119,12 +9391,18 @@ pub(crate) fn strip_authorship_markers(authorship: &str, name: &mut ParsedName) 
     }
 
     s = strip_not_validly_published_note(&s, name);
+    // a bracketed note stood before the nomenclatural one: "Mill. [non L.] nom. nud."
+    s = peel_bracketed_tax_notes(s, &mut tail_notes);
 
     // Strip taxonomic-note tails (sensu, emend., auct., etc.) from the auxiliary
     // authorship string — same patterns `run()`'s `strip_tax_note` applies to the main
     // working string. Matched against a space-padded copy (same reasoning as NOM_NOTE
     // above).
     // Another note may stand in front of the one cut off: "s.l., incl. bubalinus".
+    if let Some((authorship, note)) = super::preflight::cut_incertae_sedis(&s) {
+        tail_notes.push(note);
+        s = authorship.to_string();
+    }
     let mut found = Vec::new();
     loop {
         let padded_tax = format!(" {}", lift_bracketed_notes(&s));
@@ -8164,6 +9442,24 @@ pub(crate) fn strip_authorship_markers(authorship: &str, name: &mut ParsedName) 
         });
     }
     java_trim(&s).to_string()
+}
+
+/// Cuts the bracketed taxonomic notes off the end of an authorship and adds them to `notes`, the
+/// last one first.
+fn peel_bracketed_tax_notes(mut s: String, notes: &mut Vec<String>) -> String {
+    while let Some(caps) = BRACKETED_TAX_NOTE
+        .captures(&s)
+        .or_else(|| PAREN_TAX_NOTE.captures(&s))
+    {
+        let collapsed = WHITESPACE.replace_all(java_trim(caps.get(1).unwrap().as_str()), " ");
+        notes.push(normalise_leading_auct(&collapsed));
+        s = java_trim(&s[..caps.get(0).unwrap().start()]).to_string();
+        while s.ends_with(',') {
+            s.pop();
+            s = java_trim(&s).to_string();
+        }
+    }
+    s
 }
 
 /// Lower-case "auctorum" and "not" are real epithets too (`Lobotes auctorum Günther, 1859`,
@@ -9530,11 +10826,19 @@ mod tests {
     }
 
     #[test]
-    fn normalise_nom_note_normalises_et_and_and_to_ampersand() {
-        assert_eq!(
-            normalise_nom_note("nom. cons. et typ. cons"),
-            "nom. cons. & typ. cons."
-        );
+    fn normalise_nom_note_writes_its_and_in_latin() {
+        for and in ["et", "&", "and"] {
+            assert_eq!(
+                normalise_nom_note(&format!("nom. {and} typ. cons")),
+                "nom. et typ. cons."
+            );
+            // but not between authors
+            assert_eq!(
+                normalise_nom_note(&format!("nom. nov. pro Aus cus Smith {and} Jones")),
+                "nom. nov. pro Aus cus Smith & Jones."
+            );
+        }
+        assert_eq!(normalise_nom_note("nom.&typ. cons."), "nom. et typ. cons.");
     }
 
     // ---- Step 29: stripBracketedNomNote ----
@@ -9551,7 +10855,7 @@ mod tests {
     }
 
     #[test]
-    fn bracketed_nom_illeg_note_overwrites_nomenclatural_note() {
+    fn bracketed_nom_illeg_note_is_stashed() {
         let mut c = ctx("x");
         let out =
             strip_bracketed_nom_note(&mut c, "Barbula obscura Sull. (nom. illeg.)".to_string());
@@ -9560,15 +10864,16 @@ mod tests {
     }
 
     #[test]
-    fn preexisting_note_is_overwritten_not_appended() {
-        // Java calls the plain setter here (no null-check) — an already-populated note
-        // (as could happen via a directly-constructed ParsedName, or a future reordering)
-        // must be REPLACED, not appended to, unlike `strip_nom_note` (step 30).
+    fn preexisting_note_is_kept() {
+        // "Smith, sine descr. [nom. inval.]": a step before this one has set a note already
         let mut c = ctx("x");
         c.name.nomenclatural_note = Some("existing".to_string());
         let out = strip_bracketed_nom_note(&mut c, "Foo bar (nom. nud.)".to_string());
         assert_eq!(out, "Foo bar");
-        assert_eq!(c.name.nomenclatural_note, Some("nom. nud.".to_string()));
+        assert_eq!(
+            c.name.nomenclatural_note,
+            Some("existing nom. nud.".to_string())
+        );
     }
 
     #[test]

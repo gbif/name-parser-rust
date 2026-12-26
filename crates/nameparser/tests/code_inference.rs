@@ -44,3 +44,30 @@ fn an_emendation_is_no_zoological_evidence() {
         .sensu("emend. Yoon et al. 2014")
         .nothing_else();
 }
+
+#[test]
+fn the_ending_of_a_genus_tells_no_rank() {
+    // with a code but no rank these were a class, an infraorder, a superfamily and a subtribe
+    for (name, code) in [
+        ("Escherichia", NomCode::Bacterial),
+        ("Fragaria", NomCode::Botanical),
+        ("Echinacea", NomCode::Botanical),
+        ("Globigerina", NomCode::Zoological),
+    ] {
+        assert_name_code(name, code)
+            .monomial_rank(name, Rank::Unranked)
+            .code(code)
+            .nothing_else();
+    }
+    for (name, code, rank) in [
+        ("Enterobacteriaceae", NomCode::Bacterial, Rank::Family),
+        ("Magnoliopsida", NomCode::Botanical, Rank::Class),
+        ("Apini", NomCode::Zoological, Rank::Tribe),
+        ("Apoidea", NomCode::Zoological, Rank::Superfamily),
+    ] {
+        assert_name_code(name, code)
+            .monomial_rank(name, rank)
+            .code(code)
+            .nothing_else();
+    }
+}

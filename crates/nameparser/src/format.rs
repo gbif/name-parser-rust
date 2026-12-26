@@ -18,7 +18,7 @@
 
 use std::sync::LazyLock;
 
-use regex::Regex;
+use crate::rx::Regex;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::model::enums::{NamePart, NomCode, Rank};
@@ -429,8 +429,8 @@ fn append_infraspecific(
         if rank_marker && is_infraspecific_marker(n.rank) {
             sb.push_str("notho");
         } else {
+            // without the space: "Pyrocrataegus willei × libidi" would be a hybrid formula
             sb.push(HYBRID_MARKER);
-            sb.push(' ');
         }
     }
     // Render the infraspecific rank marker. Other ranks always show it; the subspecies
@@ -438,9 +438,14 @@ fn append_infraspecific(
     // Kept as Java's two nested `if`s (not collapsed) because the inner condition's
     // `append_rank_marker` has a side effect (it appends the marker) — folding it into the
     // outer guard would bury that write inside a compound boolean.
+    // The rank of a cultivar is that of its own epithet, not of the infraspecific one before it:
+    // "Gallus gallus domesticus 'Leghorn'".
+    let of_cultivar =
+        n.cultivar_epithet.is_some() && n.rank.is_restricted_to_code() == Some(NomCode::Cultivars);
     #[allow(clippy::collapsible_if)]
     if force_rank_marker
         || (rank_marker
+            && !of_cultivar
             && (n.code != Some(NomCode::Zoological)
                 || n.rank != Rank::Subspecies
                 || n.is_hybrid_name()))
@@ -677,6 +682,12 @@ fn replace_special_cases(x: &str) -> String {
             'ŧ' => out.push('t'),
             'Ł' => out.push('L'),
             'ł' => out.push('l'),
+            'Đ' => out.push('D'),
+            'Þ' => out.push_str("Th"),
+            'þ' => out.push_str("th"),
+            'ı' => out.push('i'),
+            'Ħ' => out.push('H'),
+            'ħ' => out.push('h'),
             other => out.push(other),
         }
     }
@@ -721,7 +732,8 @@ fn build_name(n: &ParsedName, f: &Flags) -> Option<String> {
     }
 
     if let Some(uninomial) = &n.uninomial {
-        // higher rank names being just a uninomial!
+        // higher rank names being just a uninomial! In doubt it says so, "cf. Craticula"
+        append_qualifier(&mut sb, n, NamePart::Generic, f.show_qualifier);
         if f.hybrid_marker && n.graft_chimaera {
             sb.push(GRAFT_MARKER);
             sb.push(' ');
@@ -1383,6 +1395,41 @@ mod tests {
         assert_eq!(
             canonical("Achillea sect. Ptarmica", None),
             "Achillea sect. Ptarmica"
+        );
+    }
+
+    #[test]
+    fn the_rank_of_a_cultivar_is_not_of_the_infraspecific_epithet() {
+        for name in [
+            "Gallus gallus domesticus 'Leghorn'",
+            "Brassica oleracea capitata 'Primo'",
+        ] {
+            assert_eq!(p(name).canonical_name().as_deref(), Some(name));
+        }
+        // the marker of an unnamed one stays
+        assert_eq!(
+            p("Rosa rugosa cv.").canonical_name().as_deref(),
+            Some("Rosa rugosa cv.")
+        );
+    }
+
+    #[test]
+    fn a_qualified_uninomial_shows_its_qualifier() {
+        let n = p("cf. Craticula Grunow");
+        assert_eq!(n.canonical_name().as_deref(), Some("cf. Craticula Grunow"));
+        assert_eq!(n.canonical_name_minimal().as_deref(), Some("Craticula"));
+        // the question mark is in the flag
+        assert_eq!(
+            p("Ferganoconcha?").canonical_name().as_deref(),
+            Some("Ferganoconcha")
+        );
+    }
+
+    #[test]
+    fn letters_without_an_accent_fold_to_ascii() {
+        assert_eq!(
+            super::fold_to_ascii("Þórarinsson, Yıldırım & Đorđević"),
+            "Thorarinsson, Yildirim & Dordevic"
         );
     }
 

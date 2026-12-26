@@ -5,7 +5,7 @@
 
 mod common;
 use common::*;
-use nameparser::model::{warnings, Rank};
+use nameparser::model::{warnings, NamePart, NomCode, Rank};
 
 #[test]
 fn a_byte_order_mark_is_ignored() {
@@ -282,4 +282,25 @@ fn a_digit_or_an_odd_character_in_a_genus_or_epithet_is_flagged() {
         )
         .warning(&[warnings::UNUSUAL_EPITHET])
         .nothing_else();
+}
+
+#[test]
+fn ligatures_and_crosses_from_print() {
+    // "ﬁ" copied from a PDF stayed in the epithet
+    assert_name("Centaurea ﬁssa Boiss.")
+        .species("Centaurea", "fissa")
+        .comb_authors(None, &["Boiss."])
+        .nothing_else();
+    // ✕ and ✖, with a variation selector or without, for the hybrid sign: the species was lost
+    for name in ["Abies ✕ alba Mill.", "Abies ✖\u{FE0F} alba Mill."] {
+        assert_name(name)
+            .species("Abies", "alba")
+            .notho(&[NamePart::Specific])
+            .comb_authors(None, &["Mill."])
+            .code(NomCode::Botanical)
+            .nothing_else();
+    }
+    // the ß digitised floras print for β, written "var. ss" before
+    let name = nameparser::parse_name("Alangium sundanum Miq. var. ß", None, None, None).unwrap();
+    assert_eq!(name.infraspecific_epithet.as_deref(), Some("β"));
 }

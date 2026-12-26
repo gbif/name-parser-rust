@@ -54,7 +54,7 @@
 
 use std::sync::LazyLock;
 
-use regex::Regex;
+use crate::rx::Regex;
 
 use crate::model::{warnings, NamePart, NameType, Rank, State};
 use crate::pipeline::authorship_split;
@@ -192,8 +192,9 @@ pub(crate) fn classify(ctx: &mut ParseContext, boundary: usize) {
         let t = &ts[i];
 
         if t.kind == TokenKind::HybridMark {
-            // a plus sign before the genus is a graft-chimaera's, no hybrid's: `+Crataegomespilus`
-            if genus.is_none() && t.text == "+" {
+            // a plus sign before the genus is a graft-chimaera's, no hybrid's: `+Crataegomespilus`,
+            // and so it is before the epithet: `Laburnocytisus + adamii`
+            if lower_epithets.is_empty() && t.text == "+" {
                 ctx.name.graft_chimaera = true;
             } else if genus.is_some() && lower_epithets.is_empty() {
                 ctx.name.add_notho(NamePart::Specific);
@@ -232,6 +233,9 @@ pub(crate) fn classify(ctx: &mut ParseContext, boundary: usize) {
                     }
                     None => raw,
                 }
+            } else if raw.chars().count() > 1 && is_all_upper_letters(&raw) {
+                // "QUERCUS (QUERCUS) ROBUR", as the genus
+                recover_case(&raw, true)
             } else {
                 raw
             };
@@ -279,7 +283,7 @@ pub(crate) fn classify(ctx: &mut ParseContext, boundary: usize) {
             // typica Rosent"), seen with the authorship AuthorshipSplit kept out
             if lower_epithets.len() == 1 && marker_idx_in_epithets < 0 {
                 if let Some(epithet) =
-                    authorship_split::unmarked_infraspecific_after_author(&ctx.tokens, i)
+                    authorship_split::unmarked_infraspecific_after_author(ctx, &ctx.tokens, i)
                         .filter(|&e| e < ts.len())
                 {
                     if ctx.mid_author_from < 0 {
@@ -405,7 +409,7 @@ pub(crate) fn classify(ctx: &mut ParseContext, boundary: usize) {
                 }
                 if lower_epithets.len() == 1 && marker_idx_in_epithets < 0 {
                     if let Some(epithet) =
-                        authorship_split::unmarked_infraspecific_after_author(&ctx.tokens, i)
+                        authorship_split::unmarked_infraspecific_after_author(ctx, &ctx.tokens, i)
                             .filter(|&e| e < ts.len())
                     {
                         if ctx.mid_author_from < 0 {
@@ -626,6 +630,7 @@ pub(crate) fn classify(ctx: &mut ParseContext, boundary: usize) {
                     || w.eq_ignore_ascii_case("spec")
                     || w.eq_ignore_ascii_case("species")
                     || w.eq_ignore_ascii_case("indet")
+                    || w.eq_ignore_ascii_case("undet")
                     || (w == "nsp" && lower_epithets.is_empty())
                     // `Acalitus agg. brevitarsus/phyllereus`, see AuthorshipSplit
                     || (is_aggregate_marker(w) && lower_epithets.is_empty())

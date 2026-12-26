@@ -7,7 +7,7 @@
 
 mod common;
 use common::*;
-use nameparser::model::{warnings, NamePart, NameType, Rank};
+use nameparser::model::{warnings, NamePart, NameType, NomCode, Rank};
 
 // ---- still-correct cases pinned so the fixes below can't regress them -------------------------
 
@@ -53,12 +53,15 @@ fn incertae_sedis_variants_are_placeholders() {
             .phrase(phrase)
             .nothing_else();
     }
-    for name in [
-        "Cephalopoda <i>incertae sedis</i>",
-        "[unassigned] Decapodiformes",
-    ] {
-        assert_unparsable(name, NameType::Placeholder);
-    }
+    // the tags change nothing, they used to hide the taxon
+    assert_placeholder("Cephalopoda <i>incertae sedis</i>")
+        .taxon("Cephalopoda")
+        .taxon_rank(Rank::Unranked)
+        .rank(Rank::Unranked)
+        .phrase("incertae sedis")
+        .warning(&[warnings::XML_TAGS])
+        .nothing_else();
+    assert_unparsable("[unassigned] Decapodiformes", NameType::Placeholder);
 }
 
 #[test]
@@ -509,18 +512,81 @@ fn letter_ahead_of_a_real_epithet_is_not_a_designation() {
         .infra_species("Tetraria", "compar", Rank::Variety, "minor")
         .comb_authors(None, &["Kük."])
         .nothing_else();
-    // …and abbreviated or split letter epithets in the species slot keep their type
-    for name in [
-        "Curculio c.album Scopoli, J.A., 1763",
-        "Drepana z nigrum Bryk, 1942",
+    // …and one in the species slot lost its hyphen (ICZN Art. 32.5.2.4.3)
+    for (name, genus, epithet, year, author) in [
+        (
+            "Curculio c.album Scopoli, J.A., 1763",
+            "Curculio",
+            "c-album",
+            "1763",
+            "J.A.Scopoli",
+        ),
+        (
+            "Drepana z nigrum Bryk, 1942",
+            "Drepana",
+            "z-nigrum",
+            "1942",
+            "Bryk",
+        ),
+        (
+            "Papilio C album Linnaeus, 1758",
+            "Papilio",
+            "c-album",
+            "1758",
+            "Linnaeus",
+        ),
+        (
+            "Agrotis c.-nigrum Linnaeus, 1758",
+            "Agrotis",
+            "c-nigrum",
+            "1758",
+            "Linnaeus",
+        ),
+        (
+            "Plusia v argenteum Esper, 1798",
+            "Plusia",
+            "v-argenteum",
+            "1798",
+            "Esper",
+        ),
     ] {
-        match nameparser::parse(name, None, None, None) {
-            nameparser::ParseResult::Parsed(pn) => {
-                assert_eq!(pn.type_, NameType::Scientific, "{name}")
-            }
-            other => panic!("expected `{name}` to parse, got {other:?}"),
-        }
+        assert_name(name)
+            .species(genus, epithet)
+            .comb_authors(Some(year), &[author])
+            .nothing_else();
     }
+    assert_name("Xestia c nigrum (Linnaeus, 1758)")
+        .species("Xestia", "c-nigrum")
+        .bas_authors(Some("1758"), &["Linnaeus"])
+        .nothing_else();
+    // the species epithet of a subspecies cut short
+    for (name, genus, letter, epithet) in [
+        ("Corvus c. cornix Linnaeus, 1758", "Corvus", "c", "cornix"),
+        ("Motacilla a alba Linnaeus, 1758", "Motacilla", "a", "alba"),
+        (
+            "Passer d. domesticus Linnaeus, 1758",
+            "Passer",
+            "d",
+            "domesticus",
+        ),
+        ("Parus m. major Linnaeus, 1758", "Parus", "m", "major"),
+    ] {
+        assert_name(name)
+            .infra_species(genus, letter, Rank::InfraspecificName, epithet)
+            .comb_authors(Some("1758"), &["Linnaeus"])
+            .warning(&[warnings::SINGLE_LETTER])
+            .nothing_else();
+    }
+    // a rank or a hybrid sign
+    assert_name("Agaricus campestris v. alba Fr.")
+        .infra_species("Agaricus", "campestris", Rank::Variety, "alba")
+        .comb_authors(None, &["Fr."])
+        .nothing_else();
+    assert_name("Rosa x alba")
+        .species("Rosa", "alba")
+        .notho(&[NamePart::Specific])
+        .code(NomCode::Botanical)
+        .nothing_else();
 }
 
 #[test]
@@ -818,7 +884,10 @@ fn a_question_mark_in_brackets_after_the_genus_doubts_it() {
     assert_name("Agrion (?) de Selys")
         .monomial("Agrion")
         .comb_authors(None, &["de Selys"])
-        .partial("(?)")
+        .qualifiers(&[(NamePart::Generic, "?")])
+        .type_(NameType::Informal)
+        .doubtful()
+        .warning(&[warnings::QUESTION_MARKS_REMOVED])
         .nothing_else();
 }
 

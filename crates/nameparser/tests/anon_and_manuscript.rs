@@ -169,3 +169,40 @@ fn a_quoted_epithet_before_a_manuscript_note() {
         .cultivar("Lepidobolus", "quadratus")
         .nothing_else();
 }
+
+#[test]
+fn names_in_preparation_in_press_or_only_on_labels() {
+    // each only without brackets, only in them or not at all, else part of the author: "Smith in prep."
+    for (note, stored) in [
+        ("in press", "in press"),
+        ("(in press)", "in press"),
+        ("[in press]", "in press"),
+        ("in prep.", "in prep."),
+        ("(in prep.)", "in prep."),
+        (", in prep", "in prep"),
+        ("unpubl.", "unpubl."),
+        ("(unpubl.)", "unpubl."),
+        ("(in sched.)", "in sched."),
+        ("in herb.", "in herb."),
+        // in the collection; "coll." alone marks an aggregate
+        ("in coll.", "in coll."),
+    ] {
+        assert_name(&format!("Aus bus Smith {note}").replace(" ,", ","))
+            .species("Aus", "bus")
+            .comb_authors(None, &["Smith"])
+            .manuscript()
+            .nom_note(stored)
+            .nothing_else();
+    }
+}
+
+#[test]
+fn in_part_without_brackets() {
+    for note in ["in part", ", in part", "partim", "pro parte"] {
+        assert_name(&format!("Aus bus Smith {note}").replace(" ,", ","))
+            .species("Aus", "bus")
+            .comb_authors(None, &["Smith"])
+            .doubtful()
+            .nothing_else();
+    }
+}

@@ -354,3 +354,188 @@ fn a_bracketed_bin_is_no_author() {
         .phrase("BOLD:ACM6630")
         .nothing_else();
 }
+
+/// What follows `str.` or `strain` is the strain, whatever it looks like: a person, a collection's
+/// accession or several words became the author, and a number behind them was lost.
+#[test]
+fn a_named_strain_has_no_author() {
+    for (name, genus, epithet, strain) in [
+        (
+            "Bacillus anthracis str. Ames",
+            "Bacillus",
+            "anthracis",
+            "Ames",
+        ),
+        (
+            "Bacillus anthracis str. 'Ames Ancestor'",
+            "Bacillus",
+            "anthracis",
+            "Ames Ancestor",
+        ),
+        (
+            "Methanosarcina barkeri str. Fusaro",
+            "Methanosarcina",
+            "barkeri",
+            "Fusaro",
+        ),
+        (
+            "Escherichia coli strain Nissle 1917",
+            "Escherichia",
+            "coli",
+            "Nissle 1917",
+        ),
+        (
+            "Escherichia coli strain ATCC 23506",
+            "Escherichia",
+            "coli",
+            "ATCC 23506",
+        ),
+        (
+            "Aspergillus niger strain CBS 513.88",
+            "Aspergillus",
+            "niger",
+            "CBS 513.88",
+        ),
+        ("Escherichia coli str. K-12", "Escherichia", "coli", "K-12"),
+        (
+            "Escherichia coli str. K-12 substr. MG1655",
+            "Escherichia",
+            "coli",
+            "K-12 substr. MG1655",
+        ),
+        (
+            "Buchnera aphidicola str. APS (Acyrthosiphon pisum)",
+            "Buchnera",
+            "aphidicola",
+            "APS (Acyrthosiphon pisum)",
+        ),
+    ] {
+        assert_name(name)
+            .indet(genus, epithet, Rank::Strain)
+            .phrase(strain)
+            .nothing_else();
+    }
+    // after an infraspecific epithet, which was dropped for the strain
+    for (name, genus, species, rank, epithet, strain, code) in [
+        (
+            "Pseudomonas syringae pv. tomato str. DC3000",
+            "Pseudomonas",
+            "syringae",
+            Rank::Pathovar,
+            "tomato",
+            "str. DC3000",
+            Some(NomCode::Bacterial),
+        ),
+        (
+            "Bacillus subtilis subsp. subtilis str. 168",
+            "Bacillus",
+            "subtilis",
+            Rank::Subspecies,
+            "subtilis",
+            "str. 168",
+            None,
+        ),
+        (
+            "Staphylococcus aureus subsp. aureus str. Newman",
+            "Staphylococcus",
+            "aureus",
+            Rank::Subspecies,
+            "aureus",
+            "str. Newman",
+            None,
+        ),
+    ] {
+        let a = assert_name(name)
+            .infra_species(genus, species, rank, epithet)
+            .phrase(strain)
+            .type_(NameType::Informal);
+        match code {
+            Some(code) => a.code(code).nothing_else(),
+            None => a.nothing_else(),
+        };
+    }
+    // with no word for it, or another one
+    for (name, phrase) in [
+        (
+            "Escherichia coli K-12 substr. MG1655",
+            "K-12 substr. MG1655",
+        ),
+        ("Escherichia coli isolate CBS 513.88", "isolate CBS 513.88"),
+    ] {
+        assert_name(name)
+            .species("Escherichia", "coli")
+            .phrase(phrase)
+            .type_(NameType::Informal)
+            .nothing_else();
+    }
+    // "s. str." is sensu stricto
+    assert_name("Achillea millefolium s. str.")
+        .species("Achillea", "millefolium")
+        .sensu("s. str.")
+        .nothing_else();
+}
+
+/// The IJSEM writes Candidatus names in quotes; the closing one went to the author.
+#[test]
+fn a_quoted_candidatus_name() {
+    for quotes in ["''", "\"\"", "“”", "‘’"] {
+        let mut q = quotes.chars();
+        let (open, close) = (q.next().unwrap(), q.next().unwrap());
+        assert_name(&format!(
+            "{open}Candidatus Liberibacter asiaticus{close} Jagoueix et al. 1994"
+        ))
+        .species("Liberibacter", "asiaticus")
+        .candidatus()
+        .comb_authors(Some("1994"), &["Jagoueix", "al."])
+        .code(NomCode::Bacterial)
+        .nothing_else();
+        assert_name(&format!(
+            "{open}Candidatus Liberibacter americanus{close} PW_SP"
+        ))
+        .species("Liberibacter", "americanus")
+        .candidatus()
+        .phrase("PW_SP")
+        .type_(NameType::Informal)
+        .code(NomCode::Bacterial)
+        .nothing_else();
+    }
+}
+
+#[test]
+fn a_genus_in_bacterium_in_lower_case() {
+    // rejected as a label of a bacterium, while "escherichia coli" parsed
+    assert_name("mycobacterium tuberculosis")
+        .species("Mycobacterium", "tuberculosis")
+        .nothing_else();
+    assert_name("flavobacterium aquatile (Frankland & Frankland 1889) Bergey et al. 1923")
+        .species("Flavobacterium", "aquatile")
+        .bas_authors(Some("1889"), &["Frankland", "Frankland"])
+        .comb_authors(Some("1923"), &["Bergey", "al."])
+        .nothing_else();
+    // labels stay labels
+    for (label, type_) in [
+        ("actinobacterium SCGC AAA027-L06", NameType::Identifier),
+        (
+            "gammaproteobacterium endosymbiont of Aus bus",
+            NameType::Other,
+        ),
+        ("flavobacterium symbiont of Aus bus", NameType::Other),
+        ("soil bacterium", NameType::Other),
+    ] {
+        assert_unparsable(label, type_);
+    }
+}
+
+/// The identifier of a name in a database is no name: `gbif:12345` was the genus "Gbif", its number lost.
+#[test]
+fn database_identifiers() {
+    for input in [
+        "gbif:12345",
+        "irmng:1017387",
+        "WoRMS:12345",
+        "urn:lsid:marinespecies.org:taxname:12345",
+        "https://www.gbif.org/species/5231190",
+    ] {
+        assert_unparsable(input, NameType::Identifier);
+    }
+}

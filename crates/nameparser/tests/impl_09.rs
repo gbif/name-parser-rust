@@ -600,8 +600,7 @@ fn test_nomenclatural_notes_pattern() {
     .code(NomCode::Botanical)
     .nothing_else();
     // FIXME(review): a double-quoted word is no cultivar here (Cryptomys is a mole-rat, "Kasama" a
-    // manuscript name), and the "(Kasama, Zambia)" locality ends up among the authors. Left open
-    // until fixed.
+    // manuscript name). The locality "(Kasama, Zambia)" is left unparsed. Left open until fixed.
     assert_nom_note(
         "nom. nud.",
         "Cryptomys \"Kasama\" Kawalika et al., 2001, nom. nud. (Kasama, Zambia) .",
@@ -633,17 +632,14 @@ fn test_nomenclatural_notes_pattern() {
         .bas_authors(Some("1896"), &["Lehmann", "Neumann"])
         .code(NomCode::Bacterial)
         .nothing_else();
-    // FIXME(review): garbage: the quoted name ends up as an author
+    // quoted as not validly published
     assert_nom_note(
         "nom. rejic.",
         "\"Pseudomonas denitrificans\" (Christensen, 1903) Bergey et al., 1923, nom. rejic.",
     )
-    .comb_authors(
-        Some("1903"),
-        &["Pseudomonas denitrificans Christensen", "Bergey", "al."],
-    )
-    .imprint_year("1923")
-    .partial("\"Pseudomonas denitrificans\" (Christensen, 1903) Bergey et al., 1923, nom. rejic.")
+    .species("Pseudomonas", "denitrificans")
+    .bas_authors(Some("1903"), &["Christensen"])
+    .comb_authors(Some("1923"), &["Bergey", "al."])
     .nothing_else();
     assert_nom_note("nom. nov.", "Tipula rubiginosa Loew, 1863, nom. nov.")
         .species("Tipula", "rubiginosa")
@@ -723,7 +719,7 @@ fn test_nomenclatural_notes_pattern() {
         .monomial_rank("Stebbinsoseris", Rank::Genus)
         .manuscript()
         .nothing_else();
-    // 1199 is a page or typo: no year that could vote for the zoological code
+    // 1199 is a page or typo: no year
     assert_nom_note("var. nov.", "Euphorbia rossiana var. nov. Steinmann, 1199")
         .species("Euphorbia", "rossiana")
         .comb_authors(None, &["Steinmann"])

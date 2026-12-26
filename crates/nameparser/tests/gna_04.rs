@@ -111,8 +111,7 @@ fn authorship_with_filius_son_of() {
 #[test]
 fn names_with_emend_rectified_by_authorship() {
     // group: Names with emend (rectified by) authorship — the trailing "emend.
-    // Author, year" reference is dropped from the authorship; first author/year
-    // wins.
+    // Author, year" is no part of the authorship but the taxonomic note.
     assert_name("Chlorobium phaeobacteroides Pfennig, 1968 emend. Imhoff, 2003")
         .species("Chlorobium", "phaeobacteroides")
         .comb_authors(Some("1968"), &["Pfennig"])
@@ -470,7 +469,7 @@ fn open_nomenclature_approximate_names() {
         .type_(NameType::Informal)
         .code(NomCode::Botanical)
         .nothing_else();
-    // a hybrid votes botanical, the year zoological: no code for the water flea
+    // a hybrid with a bracketed subgenus is no plant for certain: no code for the water flea
     assert_name("Daphnia (Daphnia) x krausi Flossner 1993")
         .species_ig("Daphnia", "Daphnia", "krausi")
         .notho(&[NamePart::Specific])
@@ -716,7 +715,6 @@ fn names_with_satellite_as_a_substring() {
 #[test]
 fn bacterial_genus() {
     // group: Bacterial genus — year 1937 from publishedIn ("in Hauduroy 1937") propagates onto comb authorship.
-    // FIXME(review): a bacterium coded BOTANICAL
     assert_name("Salmonella werahensis (Castellani) Hauduroy and Ehringer in Hauduroy 1937")
         .species("Salmonella", "werahensis")
         .comb_authors(Some("1937"), &["Hauduroy", "Ehringer"])

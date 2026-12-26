@@ -100,7 +100,7 @@ name-parser-rust/
 ├── crates/
 │   ├── nameparser/          # THE core — pure Rust, zero FFI. All logic here.
 │   │   ├── src/model.rs       # ParsedName, Authorship, Rank, NomCode, NameType, State, Warnings
-│   │   ├── src/regexes.rs     # all 146 patterns, compiled once (LazyLock)
+│   │   ├── src/rx.rs          # searches for a pattern only if the name has the characters it needs
 │   │   ├── src/pipeline/      # preflight → strip → tokenizer → authorship_split
 │   │   │                      #   → name_tokens → authorship → code_inference → assemble
 │   │   ├── src/format.rs      # NameFormatter port
@@ -153,12 +153,15 @@ in the jar and extract-and-loaded (the netty / sqlite-jdbc pattern).
   dropped (a linear engine doesn't need them).
 - The **~25 lookarounds + 4 backreferences**: restructure simple boundary assertions into
   match-context checks in code; for the genuinely irreducible ones use **`fancy-regex`**,
-  each isolated in `regexes.rs` and doc-commented with *why* it can't be linearized and a
+  each doc-commented with *why* it can't be linearized and a
   note that its input is length-bounded (no ReDoS reintroduced). The `MAX_LENGTH` (1000-char)
   cap stays.
 - Inline flags `(?i)`, `(?i:…)`, `(?-i:…)` and Unicode classes `\p{Lu}`/`\p{Ll}` are
   supported by both crates. Java↔Rust Unicode edge differences (`\b`, specific case-folds)
   are caught by the golden corpus.
+- Every pattern goes through `src/rx.rs`, which derives from its syntax tree what a match must contain
+  and rules most patterns out by that before a search. The derivation is checked against the engines
+  in the unit tests; write patterns as `crate::rx::Regex`, not `regex::Regex`.
 
 ### 6.5 Bindings — CLI / Python / R
 

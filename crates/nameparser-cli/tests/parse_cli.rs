@@ -8,7 +8,7 @@
 //! that deliberately ignores JSON-object key order and array order for `warnings`/`notho`/
 //! `epithetQualifier`).
 //!
-//! The full-corpus test below pipes `testdata/benchmark-data.txt` (the same ~8017-name corpus)
+//! The full-corpus test below pipes `testdata/benchmark-data.txt` (the same 4,302-name corpus)
 //! through the built binary and compares every row against `testdata/expected-parse.jsonl`
 //! (generated straight from the real Java CLI — see that file's header/`parse_golden.rs`'s
 //! module doc for the regeneration command). Rows are compared with plain string equality

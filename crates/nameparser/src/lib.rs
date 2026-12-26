@@ -9,7 +9,11 @@
 pub mod format;
 pub mod model;
 pub mod pipeline;
-pub mod regexes;
+/// The study of how to port a Java pattern with lookarounds. The engine's own patterns live next to
+/// the steps that use them, so this is built for its tests only.
+#[cfg(test)]
+mod regexes;
+mod rx;
 pub mod token;
 pub mod unicode;
 pub mod viral;
