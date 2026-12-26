@@ -5,7 +5,7 @@
 
 mod common;
 use common::*;
-use nameparser::model::{NameType, NomCode, Rank};
+use nameparser::model::{NamePart, NameType, NomCode, Rank};
 
 #[test]
 fn a_new_rank_after_a_complete_name() {
@@ -258,4 +258,85 @@ fn a_homonym_note_before_the_nomenclatural_one() {
             .nom_note("nom. nud.")
             .nothing_else();
     }
+}
+
+/// The rank of a new hybrid has the prefix notho- (ICN Art. H.3.1). The marker became an epithet or an
+/// author, and `nov` the epithet of a `nothovar.` It tells the hybrid as its sign does.
+#[test]
+fn a_new_hybrid() {
+    for (name, note) in [
+        ("Mentha ×smithiana Smith, nothosp. nov.", "nothosp. nov."),
+        ("Mentha ×smithiana Smith nothosp. nov.", "nothosp. nov."),
+        ("Mentha ×smithiana nothosp. nov. Smith", "nothosp. nov."),
+        ("Mentha ×smithiana Smith (nothosp. nov.)", "nothosp. nov."),
+        ("Mentha ×smithiana Smith, nothosp. n.", "nothosp. n."),
+        ("Mentha ×smithiana Smith, nothosp. nova", "nothosp. nova"),
+        // without the hybrid sign
+        ("Mentha smithiana Smith, nothosp. nov.", "nothosp. nov."),
+    ] {
+        assert_name(name)
+            .species("Mentha", "smithiana")
+            .notho(&[NamePart::Specific])
+            .comb_authors(None, &["Smith"])
+            .nom_note(note)
+            .code(NomCode::Botanical)
+            .nothing_else();
+    }
+    for (marker, rank) in [
+        ("nothosubsp.", Rank::Subspecies),
+        ("nothossp.", Rank::Subspecies),
+        ("nothovar.", Rank::Variety),
+        ("nothof.", Rank::Form),
+        ("nothomorph.", Rank::Variety),
+    ] {
+        assert_name(&format!("Rosa alba {marker} rubra Smith, {marker} nov."))
+            .infra_species("Rosa", "alba", rank, "rubra")
+            .notho(&[NamePart::Infraspecific])
+            .comb_authors(None, &["Smith"])
+            .nom_note(&format!("{marker} nov."))
+            .code(NomCode::Botanical)
+            .nothing_else();
+    }
+    assert_name("×Rosmentha Smith, nothogen. nov.")
+        .monomial_rank("Rosmentha", Rank::Genus)
+        .notho(&[NamePart::Generic])
+        .comb_authors(None, &["Smith"])
+        .nom_note("nothogen. nov.")
+        .code(NomCode::Botanical)
+        .nothing_else();
+    assert_name("×Rosmentha smithii nothogen. et nothosp. nov.")
+        .species("Rosmentha", "smithii")
+        .notho(&[NamePart::Generic, NamePart::Specific])
+        .nom_note("nothogen. et nothosp. nov.")
+        .code(NomCode::Botanical)
+        .nothing_else();
+    assert_name("Rosa sect. Rubra Smith, nothosect. nov.")
+        .infrageneric_at("Rosa", Rank::SectionBotany, "Rubra")
+        .notho(&[NamePart::Infrageneric])
+        .comb_authors(None, &["Smith"])
+        .nom_note("nothosect. nov.")
+        .code(NomCode::Botanical)
+        .nothing_else();
+    // not named yet
+    assert_name("Rosa alba nothosubsp. nov.")
+        .indet("Rosa", "alba", Rank::Subspecies)
+        .notho(&[NamePart::Infraspecific])
+        .nom_note("nothosubsp. nov.")
+        .type_(NameType::Informal)
+        .code(NomCode::Botanical)
+        .nothing_else();
+}
+
+/// In brackets the note was unparsed or an author.
+#[test]
+fn a_new_species_in_brackets() {
+    assert_name("Chassalia dekoningii (sp. nov.) O. Lachenaud")
+        .species("Chassalia", "dekoningii")
+        .comb_authors(None, &["O.Lachenaud"])
+        .nom_note("sp. nov.")
+        .nothing_else();
+    assert_name("Psychotria droissartii (sp.nov.)")
+        .species("Psychotria", "droissartii")
+        .nom_note("sp. nov.")
+        .nothing_else();
 }

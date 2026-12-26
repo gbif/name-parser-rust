@@ -29,8 +29,9 @@ model they implement is the Java `org.gbif:name-parser-api`, versioned on its ow
   and the ranks written out are read too. `microsp.` is a species marker as well, with the warning
   `microspecies marker removed`.
 - Nomenclatural notes keep their Latin (`nom. et typ. cons.`, not `nom. & typ. cons.`), and are read
-  before a basionym author too: `Aus bus comb. nov. (Smith) Jones`. `Aus bus Jones, 1900 incertae
-  sedis` is a name with a taxonomic note.
+  before a basionym author (`Aus bus comb. nov. (Smith) Jones`) and in brackets (`Chassalia dekoningii
+  (sp. nov.) O. Lachenaud`). Those of new hybrids are known and tell the hybrid: `Mentha smithiana
+  nothosp. nov.` `Aus bus Jones, 1900 incertae sedis` is a name with a taxonomic note.
 - R: the Windows package no longer crashes when built with Rust 1.101.
 - `Cargo.lock` is tracked, so that every build has the dependencies the tests ran with. The module
   `regexes`, which the engine never used, is no longer public.

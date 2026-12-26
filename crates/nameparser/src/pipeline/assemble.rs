@@ -41,7 +41,9 @@ use std::sync::LazyLock;
 use crate::rx::Regex;
 
 use crate::model::name::split_gtdb_suffix;
-use crate::model::{rank_utils, warnings, Authorship, NameType, NomCode, ParsedName, Rank, State};
+use crate::model::{
+    rank_utils, warnings, Authorship, NamePart, NameType, NomCode, ParsedName, Rank, State,
+};
 use crate::pipeline::authorship_parser::AuthState;
 use crate::pipeline::blacklisted_epithets;
 use crate::pipeline::code_inference;
@@ -316,6 +318,7 @@ pub(crate) fn finish(ctx: &mut ParseContext, auth_state: Option<&AuthState>) {
     if unranked_section {
         ctx.name.rank = Rank::InfragenericName;
     }
+    flag_new_hybrid(&mut ctx.name);
     if ctx.name.code.is_none() {
         code_inference::infer(ctx, auth_state.filter(|_| !authorship_dropped));
     }
@@ -446,6 +449,39 @@ pub(crate) fn finish(ctx: &mut ParseContext, auth_state: Option<&AuthState>) {
     if gtdb {
         ctx.name.type_ = NameType::Informal;
     }
+}
+
+/// The rank of a new hybrid in its nomenclatural note, without the `notho` in front.
+static NEW_HYBRID: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?-u:\bnotho(gen|subgen|subg|sect|subsect|ser|sp|spec|subsp|subspec|ssp|var|subvar|f|form|forma|m|morph)\b)").unwrap()
+});
+
+/// A note on a new hybrid tells which part of the name is one, as the hybrid sign does (ICN Art.
+/// H.3.1): `Mentha smithiana nothosp. nov.` is `Mentha ×smithiana`.
+fn flag_new_hybrid(name: &mut ParsedName) {
+    let Some(note) = name.nomenclatural_note.take() else {
+        return;
+    };
+    for caps in NEW_HYBRID.captures_iter(&note) {
+        let (part, named) = match &caps[1] {
+            "gen" => (
+                NamePart::Generic,
+                name.genus.is_some() || name.uninomial.is_some(),
+            ),
+            "subgen" | "subg" | "sect" | "subsect" | "ser" => {
+                (NamePart::Infrageneric, name.infrageneric_epithet.is_some())
+            }
+            "sp" | "spec" => (NamePart::Specific, name.specific_epithet.is_some()),
+            _ => (
+                NamePart::Infraspecific,
+                name.infraspecific_epithet.is_some(),
+            ),
+        };
+        if named {
+            name.add_notho(part);
+        }
+    }
+    name.nomenclatural_note = Some(note);
 }
 
 /// The INDETERMINED warning flags exactly the names [`ParsedName::is_indetermined`] holds for: the

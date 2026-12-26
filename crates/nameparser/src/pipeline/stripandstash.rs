@@ -153,6 +153,7 @@ pub(crate) fn run(ctx: &mut ParseContext) {
     s = strip_sic_and_corrig(ctx, s);
     s = stash_synonym_bracket(ctx, s);
     s = strip_quoted_spelling_variant(ctx, s);
+    s = unbracket_nova_note(s);
     s = strip_status_notes(ctx, s);
     s = strip_bracketed_nom_note(ctx, s);
     s = strip_nom_note(ctx, s);
@@ -3347,6 +3348,11 @@ fn strip_species_rank(ctx: &mut ParseContext, mut s: String) -> String {
     let Some(caps) = SPECIES_RANK.captures(&s) else {
         return s;
     };
+    // the note on a new one, "Mentha nothosp. nov.", as in `strip_nom_note`
+    let epithet = &s[caps.get(0).unwrap().end() - 3..];
+    if epithet.starts_with("nov") && !epithet[3..].starts_with(char::is_alphabetic) {
+        return s;
+    }
     let hybrid = caps[2].starts_with("notho");
     let klepton = caps[2].starts_with("kl");
     let marker = caps.get(2).unwrap().range();
@@ -5248,8 +5254,9 @@ fn strip_quoted_spelling_variant(ctx: &mut ParseContext, s: String) -> String {
     java_trim(before).to_string()
 }
 
-/// Ranks and other words a nova or status note is made of, without their dot.
-const NOTE_WORD: &str = "(?:comb|stat|status|nom|gen|subgen|subg|sp|spec|subsp|subspec|ssp|var|subvar|form|forma|fam|subfam|superfam|trib|subtrib|ord|sect|subsect|ser)";
+/// Ranks and other words a nova or status note is made of, without their dot. The rank of a hybrid has
+/// the prefix notho- (ICN Art. H.3.1): `nothosp. nov.`
+const NOTE_WORD: &str = "(?:nothom|nothomorph|(?:notho)?(?:comb|stat|status|nom|gen|subgen|subg|sp|spec|subsp|subspec|ssp|var|subvar|form|forma|fam|subfam|superfam|trib|subtrib|ord|sect|subsect|ser))";
 
 /// One or more notes at the end of the name, a list with commas or not (group 1), perhaps in
 /// brackets: `subsp. nov.`, `stat. rev.`, `stat. et comb. nov.`, `n. comb.`, `gen. nov., sp. nov.`,
@@ -5259,7 +5266,7 @@ static STATUS_NOTES: LazyLock<Regex> = LazyLock::new(|| {
     let dot = r"(?:\.(?-u:\s*)|(?-u:\s+))";
     let unit = format!(
         concat!(
-            r"(?:(?:(?i:{W})|f\.){dot}(?:(?:et|&|and)(?-u:\s+)(?:(?i:{W})|f\.){dot})*{NEW}(?-u:\b)\.?",
+            r"(?:(?:(?i:{W})|(?:notho)?f\.){dot}(?:(?:et|&|and)(?-u:\s+)(?:(?i:{W})|(?:notho)?f\.){dot})*{NEW}(?-u:\b)\.?",
             r"|(?:nov|n)\.(?-u:\s*)(?:{W})(?-u:\b)\.?",
             r"|(?:nom|nomen|orth|typ)(?:{dot}(?:et(?-u:\s+)(?:nom|orth|typ){dot})?[a-z]{{3,}}\.?))",
         ),
@@ -5276,19 +5283,36 @@ static STATUS_NOTES: LazyLock<Regex> = LazyLock::new(|| {
 /// What [`NOM_NOTE`] does not know, or only one at a time: any other note is left to it.
 static NEW_STATUS_NOTE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?-u:\b)(?i:stat|status|subgen|subg|subsp|subspec|ssp|subvar|forma|subfam|superfam|trib|subtrib|ord|sect|subsect|ser)(?-u:\b)|(?-u:\b)f\.|(?-u:\b)n(?:ov)?\.(?-u:\s*)(?:comb|nom)|N(?:ov|OV)|(?i:rev)|[,;]|(?-u:\b)(?:et|&|and)(?-u:\s+)(?:sp|spec)(?-u:\b)",
+        r"(?-u:\b)(?i:stat|status|nothom|nothomorph|(?:notho)?(?:subgen|subg|subsp|subspec|ssp|subvar|forma|subfam|superfam|trib|subtrib|ord|sect|subsect|ser))(?-u:\b)|(?-u:\b)(?:notho)?f\.|(?-u:\b)n(?:ov)?\.(?-u:\s*)(?:comb|nom)|N(?:ov|OV)|(?i:rev)|[,;]|(?-u:\b)(?:et|&|and)(?-u:\s+)(?:notho)?(?:sp|spec)(?-u:\b)",
     )
     .unwrap()
 });
 
 /// The last note of a [`STATUS_NOTES`] list that names a rank (group 1).
 static NOTE_RANK: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(?:^|n\.(?-u:\s*))(gen|subgen|subg|subfam|superfam|fam|trib|subtrib|ord|subsp|subspec|ssp|subvar|var|forma|f)\.?(?:(?-u:\s+)n(?:ov[a-z]*)?\.?)?$").unwrap()
+    Regex::new(r"(?i)(?:^|n\.(?-u:\s*))(?:notho)?(gen|subgen|subg|subfam|superfam|fam|trib|subtrib|ord|subsp|subspec|ssp|subvar|var|forma|f)\.?(?:(?-u:\s+)n(?:ov[a-z]*)?\.?)?$").unwrap()
 });
 
 /// A note ending in "nova" with all its letters.
 static NOVA_WRITTEN_OUT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?-u:\s)nov(?:a|um|us)$").unwrap());
+
+/// The note on a new species, genus or hybrid (group 1) in brackets.
+static BRACKETED_NOVA_NOTE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?-u:\s*)[\[(]((?:notho)?(?:sp|gen|var)\.(?-u:\s*)nov\.?)[\])]").unwrap()
+});
+
+/// `Chassalia dekoningii (sp. nov.) O. Lachenaud`, `Mentha ×smithiana Smith (nothosp. nov.)`: the
+/// steps after this one know the note without its brackets, which became an author.
+fn unbracket_nova_note(s: String) -> String {
+    match BRACKETED_NOVA_NOTE.captures(&s) {
+        Some(caps) => {
+            let all = caps.get(0).unwrap().range();
+            format!("{} {}{}", &s[..all.start], &caps[1], &s[all.end..])
+        }
+        None => s,
+    }
+}
 
 /// Splits [`STATUS_NOTES`] off the end of `s`: the text before them and the notes.
 fn split_status_notes(s: &str) -> Option<(&str, &str)> {
@@ -5352,9 +5376,14 @@ fn strip_status_notes(ctx: &mut ParseContext, s: String) -> String {
     ctx.name.add_nomenclatural_note(&normalise_nom_note(notes));
     if let (true, Some(rank)) = (unnamed, infraspecific) {
         // not "f.", which behind an author is the son: "L. f."
+        let notho = if notes.starts_with("notho") {
+            "notho"
+        } else {
+            ""
+        };
         return match rank {
-            "f" => format!("{before} forma"),
-            _ => format!("{before} {rank}."),
+            "f" => format!("{before} {notho}forma"),
+            _ => format!("{before} {notho}{rank}."),
         };
     }
     let uninomial = before
@@ -5470,16 +5499,17 @@ fn strip_bracketed_nom_note(ctx: &mut ParseContext, s: String) -> String {
 /// note. Rust-only as well: "ined." after a comma and the year right after
 /// the note, "W.J. Kress, sp. nov., ined. 2013", where "sp." became an author (#220). And a comma
 /// between the note and the authors, "Heptapterus carmelitanorum sp. nov., Azevedo-Santos, Deprá",
-/// or a basionym author, "Aus bus comb. nov. (Smith) Jones", where "comb" became an epithet.
+/// or a basionym author, "Aus bus comb. nov. (Smith) Jones", where "comb" became an epithet. And the
+/// ranks of hybrids, "nothosp. nov.", the "nothosp" of which became an epithet too.
 static NOM_NOTE: LazyLock<FancyRegex> = LazyLock::new(|| {
     FancyRegex::new(concat!(
         r"(?:\s+|(?<=,))(",
         r"(?i:nomen\s+(?:nudum|novum|dubium|oblitum|illegitimum|invalidum|conservandum|rejiciendum|protectum|inquirendum)\b\.?)",
         r"|(?!(?:Orth|Comb|Nom)(?![.\p{L}]|\s+[a-z]))(?i:nom|comb|orth|nomen)\b\.?(?:(?!\s+(?:in\s+\p{Lu}|(?:non|nec|sensu|sec|fide|emend|ex|for|of|vs|pro(?!\s+(?:parte|p)\b|\s*$))\b))[\s.&]*[a-z][a-z.]*)*+",
         r"(?:\s+(?:pro|for|of|vs\.?)\s+(?!parte\b)\p{Lu}.*|,?\s*\(?(?:IC[BZ]?N\s+)?(?i:arts?\.|arts)\s*\d[\d.]*(?:\([a-z0-9]\))?(?:\s*(?:,|&|et|and)\s*\d[\d.]*)*\)?)?",
-        r"|(?:(?i:gen|fam|sp|subsp|ssp)\b\.?\s*(?:et|and|&)\s*)?(?i:sp|spec|gen|fam|var|form)\b\.?\s*(?i:nov)\b\.?(?:,?\s+ined\b\.?)?(?:\s+(?i:sp|spec|gen|fam|var|form)\b\.?\s*(?i:nov)\b\.?(?:,?\s+ined\b\.?)?)*",
-        r"|(?i:nov)\b\.?\s+(?i:sp|spec|gen|fam|var|form)\b\.?",
-        r"|(?:sp|gen|subsp|ssp)\.\s*n\b\.?|n\.\s*(?:sp|gen|subsp|ssp)\b\.?|nsp\b\.?",
+        r"|(?:(?:notho)?(?i:gen|fam|sp|subsp|ssp)\b\.?\s*(?:et|and|&)\s*)?(?:notho)?(?i:sp|spec|gen|fam|var|form)\b\.?\s*(?i:nov)\b\.?(?:,?\s+ined\b\.?)?(?:\s+(?:notho)?(?i:sp|spec|gen|fam|var|form)\b\.?\s*(?i:nov)\b\.?(?:,?\s+ined\b\.?)?)*",
+        r"|(?i:nov)\b\.?\s+(?i:sp|spec|gen|fam|var|form)\b\.?|notho(?:sp|gen)\b\.?\s*nova\b",
+        r"|(?:notho)?(?:sp|gen|subsp|ssp)\.\s*n\b\.?|n\.\s*(?:sp|gen|subsp|ssp)\b\.?|nsp\b\.?",
         r"|stat\.\s*(?:(?:et|&)\s+comb\.\s*)?(?:nov|rev)\b\.?",
         r"|(?:in\s+obs\b\.?,?\s*)?pro\s+syn\b\.?",
         r")\s*(?=$|,?\s*\d{4}\b|,\s*non(?:n\.?)?\b|,\s*nec\b|,\s*emend\b|,\s*sensu\b|,\s*auctt?\b|,\s*fide\b|\s+(?:non|nec|sensu|sec|fide|emend|ex)\b|\s+\[|\s+in\s+\p{Lu}|\s+\(.*\)\s*\.?\s*$|\s+\([^()]*\p{Lu}[^()]*\)\s*(?:\p{Ll}{1,3}\s+){0,2}\p{Lu}|,?\s+\p{Lu})",
@@ -5491,12 +5521,14 @@ static NOM_NOTE: LazyLock<FancyRegex> = LazyLock::new(|| {
 /// `UNICODE_CHARACTER_CLASS`. Has `\b`/`\s` and an unescaped wildcard `.*` -> atom-only
 /// scoping (not whole-wrap). Called via `.matches()` -> trailing `$` added.
 static SP_NOV_PREFIX: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)^(?:sp|spec)(?-u:\b)\.?(?-u:\s+)nov.*$").unwrap());
+    LazyLock::new(|| Regex::new(r"(?i)^(?:notho)?(?:sp|spec)(?-u:\b)\.?(?-u:\s*)nov.*$").unwrap());
 
 /// The "n." spelling of a nova note, "sp. n." or "n. sp." or "nsp", matched by [`NOM_NOTE`].
 static NOVA_ABBREVIATED: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:(?:sp|gen|subsp|ssp)\.\s*n\b\.?|n\.\s*(?:sp|gen|subsp|ssp)\b\.?|nsp\.?)$")
-        .unwrap()
+    Regex::new(
+        r"^(?:(?:notho)?(?:sp|gen|subsp|ssp)\.\s*n\b\.?|n\.\s*(?:sp|gen|subsp|ssp)\b\.?|nsp\.?)$",
+    )
+    .unwrap()
 });
 
 /// Java SINGLE_TITLE_WORD (StripAndStash.java:340): `^[\p{Lu}][\p{Ll}]+$`, no flags.
@@ -5519,7 +5551,7 @@ static MANUSCRIPT_KEYWORD: LazyLock<Regex> =
 /// `Pattern.CASE_INSENSITIVE`. Has `\b`, no `\p{...}`, no unescaped wildcard -> whole
 /// pattern ASCII-scoped (leading `^` left outside the wrap).
 static NOM_NOTE_RANK_HINT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)^(?-u:(gen|fam|var|form|sp|spec)\b\.?)").unwrap());
+    LazyLock::new(|| Regex::new(r"(?i)^(?-u:(?:notho)?(gen|fam|var|form|sp|spec)\b\.?)").unwrap());
 
 /// An author's year, not in brackets.
 static ENDS_IN_AUTHOR_YEAR: LazyLock<Regex> =
@@ -9299,6 +9331,7 @@ pub(crate) fn strip_authorship_markers(authorship: &str, name: &mut ParsedName) 
 
     // Bracketed nom-notes "(nom. nud.)"/"[nom. cons.]" in the auxiliary authorship —
     // extract into nomenclaturalNote and drop from the string before tokenisation.
+    s = java_trim(&unbracket_nova_note(s)).to_string();
     if let Some((before, notes)) = split_status_notes(&s) {
         name.add_nomenclatural_note(&normalise_nom_note(notes));
         s = before.to_string();
