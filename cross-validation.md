@@ -21,7 +21,7 @@ block per corpus; the generated `<name>.java.jsonl`/`<name>.rust.jsonl` files ar
 
 **Corpora:**
 
-- `testdata/benchmark-data.txt` — the 8017-name benchmark corpus this repo already cross-checks
+- `testdata/benchmark-data.txt` — the 8017-name benchmark corpus (since pruned to 4,302 names) this repo already cross-checks
   in-harness (`crates/nameparser/tests/parse_golden.rs`, `crates/nameparser-cli/tests/parse_cli.rs`).
 - The 6 test-resource corpora from the Java `name-parser` module
   (`name-parser/name-parser/src/test/resources/*.txt`, copied verbatim into `testdata/`):

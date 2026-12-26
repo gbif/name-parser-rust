@@ -32,6 +32,25 @@ fn lines(file: &str) -> Option<Vec<String>> {
     )
 }
 
+/// A name twice in a file checks nothing more, and makes every change of its parse show up twice.
+#[test]
+fn no_name_is_listed_twice() {
+    for file in [
+        "benchmark-data.txt",
+        "hybrids.txt",
+        "names-with-authors.txt",
+        "other.txt",
+        "otu.txt",
+        "placeholder.txt",
+        "viruses.txt",
+    ] {
+        let mut seen = std::collections::HashSet::new();
+        for name in lines(file).unwrap_or_default() {
+            assert!(seen.insert(name.clone()), "testdata/{file}: {name:?}");
+        }
+    }
+}
+
 /// Asserts `expected` for every line of `file`, except the [`KNOWN`] ones, which must still fail.
 fn check(file: &str, expected: impl Fn(&ParseResult) -> bool) {
     let Some(names) = lines(file) else { return };

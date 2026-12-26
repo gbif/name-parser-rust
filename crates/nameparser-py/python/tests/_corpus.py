@@ -6,7 +6,8 @@ byte-for-byte: a plain-text line is a name if it is non-empty, does not start wi
 and — after taking the substring before the first TAB and trimming — is not empty and is
 not the literal header `scientificName`. Verified independently (before this file existed)
 to reproduce the known-good per-corpus counts recorded in `cross-validation.md` / the
-Phase 3 Java `ParityTest` report: 8017 + 14 + 4 + 13 + 20 + 8 + 3226 = 11,302.
+Phase 3 Java `ParityTest` report: 8017 + 14 + 4 + 13 + 20 + 8 + 3226 = 11,302. The first and
+the last were pruned of duplicates and look-alike virus names since: 4302 + 14 + 4 + 17 + 20 + 8 + 3237 = 7,602.
 
 Used by both `test_parity.py` (the full-corpus oracle diff) and
 `test_getter_consistency.py` (a representative sample drawn from the same corpora), so

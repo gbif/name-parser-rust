@@ -6,7 +6,7 @@
 //! closing the field-parity gate's last residual).
 //!
 //! Diffs Rust `nameparser::parse_name()` against the golden SNAPSHOT
-//! (`testdata/golden/expected-parse.jsonl`) over the ~8017-name benchmark corpus
+//! (`testdata/golden/expected-parse.jsonl`) over the 4,302-name benchmark corpus
 //! (`testdata/benchmark-data.txt`). **This is a Rust regression snapshot, not a live Java oracle**:
 //! the Java `NameParserImpl` was retired at 5.0.0, so the snapshot is regenerated FROM THE RUST CLI
 //! and re-baselined (regenerate + review the git diff) whenever behaviour changes intentionally —

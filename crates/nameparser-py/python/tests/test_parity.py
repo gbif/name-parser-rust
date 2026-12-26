@@ -2,7 +2,7 @@
 """Corpus parity test (Phase 4a, Task 3) — the gate proving the Python binding produces
 byte-for-byte the core's `parse()` output over this repo's whole test corpus.
 
-For every one of the ~11,302 names across `testdata/{benchmark-data,names-with-authors,
+For every one of the ~7,600 names across `testdata/{benchmark-data,names-with-authors,
 hybrids,other,otu,placeholder,viruses}.txt`, this diffs `nameparser.parse(name).to_dict()`
 against an independent oracle row produced by running the SAME corpus file through the
 Java `name-parser-cli` shaded jar (falling back to this repo's own Rust `nameparser-cli`
@@ -367,9 +367,9 @@ def test_python_binding_matches_oracle_across_all_corpora():
     report = "\n".join(report_lines)
     print("\n" + report)
 
-    assert total_compared >= 11000, (
+    assert total_compared >= 7500, (
         f"only {total_compared} names were compared across {len(CORPORA)} corpora — "
-        f"expected ~11,302; a corpus file may be missing, truncated, or empty"
+        f"expected ~7,600; a corpus file may be missing, truncated, or empty"
     )
 
     if total_diffs:

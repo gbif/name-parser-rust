@@ -30,7 +30,7 @@ regression oracle every binding is validated against — on the same machine:
 
 | Check | Result |
 |---|---|
-| Full `ParsedName` field parity (in-harness, 8,017 names) | **30 / 30 fields, 0 mismatches** |
+| Full `ParsedName` field parity (in-harness, the 8,017 names of the port) | **30 / 30 fields, 0 mismatches** |
 | Rust CLI vs Java CLI cross-validation | **11,302 / 11,302** and **7,991,756 / 7,991,756** (8 M CoL names) — 0 diffs |
 | Batch throughput (CLI, single core) | **~2.1× faster** (13.7 vs 28.8 µs/name); p95 tail ~2.4× |
 | In-process Java via FFM/Panama (JMH, single name) | 1.38× (flat-struct wire format) — capped by the Java-object-build floor |
@@ -81,7 +81,7 @@ cargo test --workspace --exclude nameparser-py # core tests incl. corpus golden-
 
 # Java binding (needs JDK 22+, where java.lang.foreign is stable):
 cargo build -p nameparser-ffi --release
-mvn -f bindings/java/pom.xml test # smoke + the ~8,017-name golden-snapshot parity test
+mvn -f bindings/java/pom.xml test # smoke + the 4,302-name golden-snapshot parity test
 ```
 
 ## Relationship to `gbif/name-parser`

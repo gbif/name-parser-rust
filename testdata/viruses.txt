@@ -17,10 +17,8 @@ Honeysuckle yellow vein betasatellite [Australia:Ayr:, 1983]
 Okra enation leaf curl alphasatellite
 beta satellites
 Faba bean necrotic stunt alphasatellite 1
-beta satellites
 Gremmeniella abietina mitochondrial RNA virus S11
 Heterosigma akashiwo RNA virus
-
 # from wikipedia
 # https://en.wikipedia.org/wiki/List_of_viruses
 Abaca bunchy top virus
@@ -1307,7 +1305,6 @@ Heterobasidion partitivirus 8
 Heterobasidion partitivirus P
 Heterocapsa circularisquama DNA virus 01
 Heterocapsa circularisquama RNA virus 01
-Heterosigma akashiwo RNA virus
 Heterosigma akashiwo virus 01
 Hibbertia virus Y
 Hibiscus chlorotic ringspot virus
@@ -2261,7 +2258,6 @@ Pseudomonas phage D3112
 Pseudomonas phage DMS3
 Pseudomonas phage EL
 Pseudomonas phage F116
-Pseudomonas phage F116
 Pseudomonas phage F8
 Pseudomonas phage FHA0480
 Pseudomonas phage H66
@@ -3208,7 +3204,6 @@ Zucchini tigre mosaic virus
 Zucchini yellow fleck virus
 Zucchini yellow mosaic virus
 Zygocactus virus X
-
 Inachis io NPV
 Hyloicus pinastri NPV
 Dictyoploca japonica NPV
@@ -3216,16 +3211,32 @@ Apocheima pilosaria NPV
 Lymantria xylina NPV
 Feltia subterranea GV
 Dionychopus amasis GV
-
 #Honeysuckle yellow vein mosaic disease associated satellite Dna beta
 #Double-stranded satellite RNAs
-
 ? circular satellites
 Clecrusatellite
 Milvetsatellite
 Subclovsatellite
-
 # https://github.com/gbif/name-parser/issues/17
 Bse prion (Bovine spongiform encephalopathy)
 Borna disease virus rescue plasmid pBRT7-HrBDVnc
 Ageratum yellow vein alphasatellite
+Drosophila sturtevanti rhabdovirus
+Human rhinovirus A11
+Australian bat lyssavirus human/AUS/1998
+Uranotaenia sapphirina Npv
+Bacteriophage PH75
+Ustilaginoidea virens RNA virus
+Ea92virus
+Aghbyvirus ISAO8
+Not Sapovirus MC10
+Human papillomavirus
+Aspergillus mycovirus, 1816
+bacteriophage, 315.6
+bacteriophages
+"T1-like viruses"
+Rhizoctonia solani dsRNA virus 2
+Septimatrevirus SCUTS3
+Moabitevirus mv2050HW
+Biseptimavirus IME136101
+Kajamvirus SRIP1
