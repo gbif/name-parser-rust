@@ -1161,10 +1161,9 @@ pub mod warnings {
     /// NB: trailing space before the closing quote is verbatim from the Java source.
     pub const REMOVED_PREFIX: &str = "Removed: ";
     pub const LONG_NAME: &str = "unusually long name";
-    /// Rust-only so far (name-parser-api has no constant for it yet): a separately supplied
-    /// authorship differs from the one in the name string beyond holding less of it.
+    /// A separately supplied authorship differs from the one in the name string beyond holding less of it.
     pub const AUTHORSHIP_CONFLICT: &str = "separate authorship differs from the name string's";
-    /// Rust-only so far: a species epithet written with a capital, as Linnaeus did (`Ovis Aries`),
+    /// A species epithet written with a capital, as Linnaeus did (`Ovis Aries`),
     /// was put in lower case (ICZN Art. 28).
     pub const CAPITALISED_EPITHET: &str = "capitalised epithet put in lower case";
     /// No genus or epithet has a single letter (#246).
