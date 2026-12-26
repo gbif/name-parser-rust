@@ -23,7 +23,11 @@ model they implement is the Java `org.gbif:name-parser-api`, versioned on its ow
   placeholder.
 - The race of a plant pathogen is the phrase of the name (`Puccinia graminis f. sp. tritici race 5`).
 - An infraspecific name of unknown rank is INFRASPECIFIC_NAME throughout, also a letter-marked one
-  (`Phormidium corium y. inaequale`), which was OTHER. `Taraxacum agamosp. alatum` is a plain species.
+  (`Phormidium corium y. inaequale`), which was OTHER.
+- Apomictic taxa: `Taraxacum agamosp. alatum` is a plain species and `Rubus fruticosus agamovar.
+  graecensis` a variety, with the new warning `apomictic rank marker removed`. `agamosubsp.`, `agamof.`
+  and the ranks written out are read too. `microsp.` is a species marker as well, with the warning
+  `microspecies marker removed`.
 - Nomenclatural notes keep their Latin (`nom. et typ. cons.`, not `nom. & typ. cons.`), and are read
   before a basionym author too: `Aus bus comb. nov. (Smith) Jones`. `Aus bus Jones, 1900 incertae
   sedis` is a name with a taxonomic note.

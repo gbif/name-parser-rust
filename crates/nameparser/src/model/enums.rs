@@ -1169,6 +1169,12 @@ pub mod warnings {
     /// An infrageneric, specific or infraspecific epithet holding a digit or a character no
     /// scientific name uses (#244, #236): `Imshia aleu3ites`, `Ephedra przewalskiiß`.
     pub const UNUSUAL_EPITHET: &str = "epithet with digit or unusual character";
+    /// The rank marker told a taxon that reproduces asexually, by apomixis: `Taraxacum agamosp.
+    /// alatum`, `Rubus fruticosus agamovar. graecensis`. The rank is that of the plain marker.
+    pub const AGAMO_MARKER: &str = "apomictic rank marker removed";
+    /// The species was marked as a microspecies, `Taraxacum microsp. alatum`: a narrow one, most
+    /// often an apomictic one too, but not always.
+    pub const MICROSPECIES_MARKER: &str = "microspecies marker removed";
 }
 
 #[cfg(test)]

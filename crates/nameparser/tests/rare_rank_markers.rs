@@ -728,14 +728,20 @@ fn klepton_before_the_epithet() {
     }
 }
 
-/// The agamospecies and microspecies of apomictic plants are species. The marker was a species
-/// missing its epithet, or the epithet itself.
+/// The agamospecies and microspecies of apomictic plants are species, and a warning tells the marker.
+/// It was a species missing its epithet, or the epithet itself.
 #[test]
 fn agamospecies_and_microspecies() {
-    for marker in ["agamosp.", "agamospecies", "microsp.", "microspecies"] {
+    for (marker, warning) in [
+        ("agamosp.", warnings::AGAMO_MARKER),
+        ("agamospecies", warnings::AGAMO_MARKER),
+        ("microsp.", warnings::MICROSPECIES_MARKER),
+        ("microspecies", warnings::MICROSPECIES_MARKER),
+    ] {
         assert_name(&format!("Taraxacum {marker} alatum H.Lindb."))
             .species("Taraxacum", "alatum")
             .comb_authors(None, &["H.Lindb."])
+            .warning(&[warning])
             .nothing_else();
         // within a species, a trinomial of unknown rank
         assert_name(&format!(
@@ -748,10 +754,76 @@ fn agamospecies_and_microspecies() {
             "chloocladus",
         )
         .comb_authors(None, &["W.C.R.Watson"])
+        .warning(&[warning])
         .nothing_else();
+    }
+    // a new one
+    for (marker, warning) in [
+        ("agamosp.", warnings::AGAMO_MARKER),
+        ("microsp.", warnings::MICROSPECIES_MARKER),
+    ] {
+        assert_name(&format!("Taraxacum alatum {marker} nov."))
+            .species("Taraxacum", "alatum")
+            .nom_note("sp. nov.")
+            .warning(&[warning])
+            .nothing_else();
     }
     assert_name("Taraxacum sect. Ruderalia agamosp. alatum")
         .species_ig("Taraxacum", "Ruderalia", "alatum")
+        .warning(&[warnings::AGAMO_MARKER])
+        .nothing_else();
+    // undetermined, like `sp.`
+    assert_informal("Rubus agamosp. A")
+        .taxon("Rubus")
+        .taxon_rank(Rank::Genus)
+        .rank(Rank::Species)
+        .phrase("sp. A")
+        .warning(&[warnings::AGAMO_MARKER])
+        .nothing_else();
+    // `microspora` abbreviated, no marker
+    assert_name("Athelia microsp. Karst.")
+        .species("Athelia", "microsp")
+        .comb_authors(None, &["Karst."])
+        .nothing_else();
+}
+
+/// An apomictic taxon below the species has the rank of the plain marker, and the same warning. Most
+/// spellings were unknown: `agamof.` became the epithet, `agamosubsp.` was left unparsed.
+#[test]
+fn apomictic_infraspecific_markers() {
+    for (marker, rank) in [
+        ("agamossp.", Rank::Subspecies),
+        ("agamosubsp.", Rank::Subspecies),
+        ("agamosubspecies", Rank::Subspecies),
+        ("agamovar.", Rank::Variety),
+        ("agamovarietas", Rank::Variety),
+        ("agamosubvar.", Rank::Subvariety),
+        ("agamof.", Rank::Form),
+        ("agamoforma", Rank::Form),
+    ] {
+        assert_name(&format!(
+            "Rubus fruticosus L. {marker} graecensis (W.Maurer) Weber"
+        ))
+        .infra_species("Rubus", "fruticosus", rank, "graecensis")
+        .specific_authors(None, &["L."])
+        .bas_authors(None, &["W.Maurer"])
+        .comb_authors(None, &["Weber"])
+        .warning(&[warnings::AGAMO_MARKER])
+        .nothing_else();
+    }
+    // two levels
+    assert_name("Rubus fruticosus agamossp. discolor agamovar. graecensis")
+        .infra_species("Rubus", "fruticosus", Rank::Variety, "graecensis")
+        .warning(&[
+            warnings::AGAMO_MARKER,
+            "Removed: subsp. discolor",
+            warnings::QUADRINOMIAL,
+        ])
+        .nothing_else();
+    // an epithet and a genus that open alike
+    assert_name("Agamopus agamovarius Smith")
+        .species("Agamopus", "agamovarius")
+        .comb_authors(None, &["Smith"])
         .nothing_else();
 }
 

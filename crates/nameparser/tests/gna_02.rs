@@ -382,17 +382,20 @@ fn infraspecies_with_rank_icn() {
         )
         .comb_authors(None, &["A.Löve", "D.Löve"])
         .bas_authors(None, &["W.C.R.Watson"])
+        .warning(&[nameparser::model::warnings::AGAMO_MARKER])
         .nothing_else();
     assert_name("Rubus fruticosus L. agamossp. discolor (Weihe & Nees) A. & D. Löve")
         .infra_species("Rubus", "fruticosus", Rank::Subspecies, "discolor")
         .comb_authors(None, &["A.Löve", "D.Löve"])
         .bas_authors(None, &["Weihe", "Nees"])
         .specific_authors(None, &["L."])
+        .warning(&[nameparser::model::warnings::AGAMO_MARKER])
         .nothing_else();
     assert_name("Rubus fruticosus agamovar. graecensis (W.Maurer) A. & D. Löve")
         .infra_species("Rubus", "fruticosus", Rank::Variety, "graecensis")
         .comb_authors(None, &["A.Löve", "D.Löve"])
         .bas_authors(None, &["W.Maurer"])
+        .warning(&[nameparser::model::warnings::AGAMO_MARKER])
         .nothing_else();
     assert_name("Polypodium pectinatum L.f. typica Rosenst.")
         .infra_species("Polypodium", "pectinatum", Rank::Form, "typica")

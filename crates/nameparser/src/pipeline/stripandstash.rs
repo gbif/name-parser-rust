@@ -78,6 +78,7 @@ pub(crate) fn run(ctx: &mut ParseContext) {
     s = strip_rank_lineage(ctx, s);
     s = strip_leading_species_label(ctx, s);
     s = strip_repeated_shouted_epithet(ctx, s);
+    s = strip_apomict_prefix(&mut ctx.name, s);
     s = strip_species_rank(ctx, s);
     s = lower_capitalised_epithet(ctx, s);
     s = lower_capitalised_infraspecific_epithet(ctx, s);
@@ -3288,6 +3289,45 @@ fn keep_lowest_infrageneric(ctx: &mut ParseContext, mut s: String) -> String {
             .add_warning(&format!("{}{dropped}", warnings::REMOVED_PREFIX));
         let range = caps.get(2).unwrap().start()..caps.get(3).unwrap().start();
         s.replace_range(range, "");
+    }
+    s
+}
+
+/// The marker of an apomictic taxon or a microspecies: its prefix (group 1), the plain rank marker
+/// behind it (group 2), which is `sp.` or `species` (group 3) or an infraspecific one, and what
+/// follows (group 4): the first letters of an epithet, or the `nov.` of a new taxon.
+static APOMICT_MARKER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?-u:\s)(agamo|micro)((sp|species)|ssp|subsp|subspecies|var|varietas|variety|subvar|f|fo|form|forma)(?:\.(?-u:\s*)|(?-u:\s+)|$)(nov(?-u:\b)|\p{Ll}{3})?")
+        .unwrap()
+});
+
+/// `Rubus fruticosus agamovar. graecensis` is a variety, and `Rubus agamosp. A` an undetermined
+/// species as `Rubus sp. A` is: the marker is read like the plain one, and a warning tells that the
+/// taxon is apomictic. Before an epithet `agamosp.` stays: after the genus [`strip_species_rank`]
+/// drops it, and within a species it is the marker of an infraspecific name of unknown rank. So does
+/// `microsp.`, with its own warning; without an epithet it is one itself, `Athelia microsp. (P.
+/// Karst.) Gilb.` for `microspora`.
+fn strip_apomict_prefix(name: &mut ParsedName, mut s: String) -> String {
+    let mut from = 0;
+    while let Some(caps) = APOMICT_MARKER.captures_at(&s, from) {
+        let prefix = caps.get(1).unwrap().range();
+        let agamo = &caps[1] == "agamo";
+        let species = caps.get(3).is_some();
+        let nova = caps.get(4).is_some_and(|m| m.as_str() == "nov");
+        let epithet = caps.get(4).is_some() && !nova;
+        from = prefix.end;
+        if !agamo && !(species && (epithet || nova)) {
+            continue;
+        }
+        name.add_warning(if agamo {
+            warnings::AGAMO_MARKER
+        } else {
+            warnings::MICROSPECIES_MARKER
+        });
+        if !(species && epithet) {
+            from = prefix.start;
+            s.replace_range(prefix, "");
+        }
     }
     s
 }
@@ -9193,6 +9233,10 @@ pub(crate) fn strip_authorship_markers(authorship: &str, name: &mut ParsedName) 
         s = remove_qmarks_between_letters(s);
     }
     s = repair_win1252_artefacts_name(name, s);
+    // the "agamosp. nov." of a new species. Padded: the marker needs whitespace before it
+    if s.contains("agamo") || s.contains("microsp") {
+        s = java_trim(&strip_apomict_prefix(name, format!(" {s}"))).to_string();
+    }
     // "Hort."/"hortus(a)" horticultural placeholder, lower-cased to the canonical "hort.".
     // Deliberately omits `CV_EX`/`HT_MARKER` (see the section doc comment).
     s = fancy_replace_all(&HORT_EX, &s, |_| "hort.".to_string());

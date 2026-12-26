@@ -231,9 +231,11 @@ pub fn needs_species_epithet(word: &str) -> bool {
 /// A marker only before its epithet. Without one, "r." abbreviates the repeated epithet of a
 /// nominotypical subspecies ("Diacamma rugosum r. Karavajev & Karawajew 1935") or ends an author
 /// ("Rubus deznensis Ny r."), and "race" numbers the physiological race of a plant pathogen
-/// ("Fusarium oxysporum f. sp. cubense race 4").
+/// ("Fusarium oxysporum f. sp. cubense race 4"). "microsp." abbreviates `microspora` as well.
 pub fn needs_epithet_after(word: &str) -> bool {
-    needs_species_epithet(word) || word.eq_ignore_ascii_case("race")
+    needs_species_epithet(word)
+        || word.eq_ignore_ascii_case("race")
+        || word.eq_ignore_ascii_case("microsp")
 }
 
 /// Java `RankMarkers.matchInfraspecific(String)` (`RankMarkers.java:132-134`): plain
