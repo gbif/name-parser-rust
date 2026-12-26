@@ -22,6 +22,12 @@ model they implement is the Java `org.gbif:name-parser-api`, versioned on its ow
 - HTML tags and the dagger are taken off before a name is classified: `†Allosaurus indet.` was a
   placeholder.
 - `Xestia c nigrum` is *c-nigrum*, while in `Corvus c. cornix L.` the letter is the species.
+- The name repeated in front of its separate authorship is dropped (`Xylopia phloiodora` + `Xylopia
+  phloiodora Mildbr.`), and so is a classification behind the name, with a warning (`Physa turrita
+  subterclass Tectipleura A. E. Férussac, 1814`).
+- A capitalised infraspecific epithet with its author is one: `Imperata cylindrica var. Koenigii (Retz.)
+  Durand et Schinz`.
+- An author behind a note is no co-author: `Amoebidae Ehrenberg, 1838, stat. nov. Page, 1987`.
 - `gbif:12345`, LSIDs and URLs are identifiers. `sp. nov.` alone is a placeholder.
 - A rendered name shows the qualifier of a uninomial (`cf. Craticula`), and no `cv.` before the
   epithet of a subspecies (`Gallus gallus domesticus 'Leghorn'`).

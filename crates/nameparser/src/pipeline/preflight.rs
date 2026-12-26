@@ -1245,9 +1245,11 @@ fn rescue_label(ctx: &mut ParseContext, taxon: &str, label: &str) {
     ctx.preflight_complete = true;
 }
 
-/// The undotted initials G. V. of an author, before the surname (group 2) or after it (group 1).
-static GV_INITIALS: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(\p{Lu}\p{Ll}+,\s*)GV\b|\bGV\s+(\p{Lu}\p{Ll}+)").unwrap());
+/// The undotted initials G. V. of an author, before the surname (group 2) or after it (group 1), or
+/// of whoever submitted a sequence in that year: `Dendromus sp. 2 GV-2021`.
+static GV_INITIALS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(\p{Lu}\p{Ll}+,\s*)GV\b|\bGV\s+(\p{Lu}\p{Ll}+)|\bGV-20\d\d\b").unwrap()
+});
 
 /// A bi- or trinomial ending in a word of [`SOFT_WORD`] with an author behind it, no code or number.
 static SOFT_EPITHET_WITH_AUTHOR: LazyLock<Regex> = LazyLock::new(|| {

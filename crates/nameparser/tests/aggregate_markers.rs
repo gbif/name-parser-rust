@@ -356,9 +356,12 @@ fn a_marker_after_a_genus() {
     assert_eq!(n.type_, nameparser::model::NameType::Informal);
     assert_eq!(n.genus.as_deref(), Some("Taraxacum"));
     assert_eq!(n.phrase.as_deref(), Some("species group"));
-    // an epithet there, with its author in either column
-    assert_name("Rumphella aggregate")
-        .species("Rumphella", "aggregate")
+    // the marker too, but with an author an epithet
+    assert_informal("Callitriche aggregate")
+        .taxon("Callitriche")
+        .taxon_rank(Rank::Genus)
+        .rank(Rank::SpeciesAggregate)
+        .phrase("aggregate")
         .nothing_else();
     assert_name_auth("Rumphella aggregate", "Bayer, 1955")
         .species("Rumphella", "aggregate")

@@ -114,6 +114,10 @@ pub(crate) fn continues_authors(tail: &str) -> bool {
     });
     static SANCTIONED: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r":\s*(?:Fr|Pers)\b\.?").unwrap());
+    // "Jardin de la Malmaison"; Jardin alone is an author
+    if tail.starts_with("Jardin d") {
+        return false;
+    }
     let tail = SANCTIONED.replace_all(tail, " ");
     let mut capitalised = 0;
     tail.split_whitespace().all(|raw| {

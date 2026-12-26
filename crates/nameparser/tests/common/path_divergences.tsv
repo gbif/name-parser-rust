@@ -56,3 +56,11 @@ nosplit	Aus (Bus) Smith, subgen. nov.				-	structural: only the note in the name
 nosplit	Ausinae Smith, subfam. nov.				-	structural: only the note in the name string tells the rank
 redundant	Heliconius timareta subsp. nov.				combinationAuthorship	structural: "nov." opening the authorship column is no note on the rank before it
 separate	Heliconius timareta subsp. nov.				combinationAuthorship,nomenclaturalNote	structural: "nov." opening the authorship column is no note on the rank before it
+separate	Physa turrita subterclass Tectipleura A. E. Férussac, 1814				combinationAuthorship,warnings	structural: the classification glued behind the name is no start of an authorship column
+embedded	Xylopia phloiodora	Xylopia phloiodora Mildbr.			combinationAuthorship	structural: a name repeated in front of its authorship is only dropped from the authorship column
+redundant	Xylopia phloiodora	Xylopia phloiodora Mildbr.			combinationAuthorship	structural: a name repeated in front of its authorship is only dropped from the authorship column
+embedded	Aus bus subsp. cus	Aus bus subsp. cus (Mill.) De Wild.			basionymAuthorship,combinationAuthorship,state,unparsed	structural: a name repeated in front of its authorship is only dropped from the authorship column
+redundant	Aus bus subsp. cus	Aus bus subsp. cus (Mill.) De Wild.			basionymAuthorship,combinationAuthorship,state,unparsed	structural: a name repeated in front of its authorship is only dropped from the authorship column
+separate	Carcinus maenas subsection Heterotremata section Eubrachyura (Linnaeus, 1758)				basionymAuthorship,combinationAuthorship,warnings	structural: the classification glued behind the name is no start of an authorship column
+separate	Bosmina coregoni lilljeborgi parvorder Cladoceromorpha Sars				combinationAuthorship,warnings	structural: the classification glued behind the name is no start of an authorship column
+separate	Chimaera infraphylum Gnathostomata Linnaeus, 1758				combinationAuthorship,warnings	structural: the classification glued behind the name is no start of an authorship column

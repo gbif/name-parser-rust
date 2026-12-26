@@ -962,6 +962,7 @@ fn parse_authors(tokens: &[Token], from: usize, to: usize, into: &mut Authorship
             && !after_separator.contains(&authors.len())
             // "ROY, SEN & SAHA"
             && !(shouted_team && is_lone_short_surname(tokens, i, from, to))
+            && !(cur.is_empty() && is_two_initials_after_comma(tokens, i, from, to))
             && (cur.is_empty() || only_initials(&cur))
         {
             // undotted, "Sen" and "Jun" are surnames ("Smith, Sen & Roy")
@@ -1856,6 +1857,19 @@ fn particle_surname_at(tokens: &[Token], mut k: usize, to: usize) -> bool {
         && starts_upper(&tokens[k].text)
         && contains_lower(&tokens[k].text)
         && !initial_follows
+}
+
+/// `Forster, JR` is Johann Reinhold and `Lepekhin, II` Ivan Ivanovich: two capitals with no dot after the
+/// comma of a surname in mixed case are initials, not the junior or the second. `FORSTER, JR` can be
+/// either and stays the junior.
+fn is_two_initials_after_comma(tokens: &[Token], i: usize, from: usize, to: usize) -> bool {
+    matches!(tokens[i].text.as_str(), "JR" | "SR" | "II")
+        && tokens.get(i + 1).filter(|_| i + 1 < to).map(|t| t.kind) != Some(TokenKind::Dot)
+        && i >= from + 2
+        && tokens[i - 2].kind == TokenKind::Word
+        && contains_lower(&tokens[i - 2].text)
+        // with initials of their own already: "J.R. Forster, JR"
+        && !(i >= from + 3 && tokens[i - 3].kind == TokenKind::Dot)
 }
 
 /// The generation at `tokens[k]` behind a surname-first author's initials, rendered as it

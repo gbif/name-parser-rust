@@ -80,6 +80,17 @@ fn append_authorship_to_phrase(authorship: &str, name: &mut ParsedName) -> bool 
     true
 }
 
+/// The authorship without the name some sources repeat in front of it, `Lophira alata` + `Lophira
+/// alata Banks ex Gaertn.f.`: the name became part of the first author.
+fn without_repeated_name(name: &str, authorship: String) -> String {
+    match java_trim(&authorship).strip_prefix(name) {
+        Some(rest) if name.contains(' ') && rest.starts_with(char::is_whitespace) => {
+            java_trim(rest).to_string()
+        }
+        _ => authorship,
+    }
+}
+
 /// `authorship` at the end of the phrase, unless the phrase already holds it.
 fn join_phrase(authorship: &str, name: &mut ParsedName) {
     let a = java_trim(authorship);
@@ -158,7 +169,8 @@ pub fn run(
     // repaired up front (see `normalize_input`), but flagged: the source's encoding is broken
     let mojibake = has_mojibake(name) || authorship.is_some_and(has_mojibake);
     let authorship = authorship
-        .map(|a| stripandstash::collapse_double_brackets(normalize_quotes(&normalize_input(a))));
+        .map(|a| stripandstash::collapse_double_brackets(normalize_quotes(&normalize_input(a))))
+        .map(|a| without_repeated_name(&trimmed, a));
 
     // The length of the name as a whole, whichever column its authorship came in — counted once
     // when the name string already repeats it.
