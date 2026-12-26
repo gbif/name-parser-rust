@@ -159,7 +159,11 @@ enum Need {
         weight: f32,
     },
     /// All needs of at least one of the branches of an alternation, none of which is empty.
-    Either { branches: Vec<Needs>, weight: f32 },
+    Either {
+        one_of: OneOf,
+        branches: Vec<Needs>,
+        weight: f32,
+    },
 }
 
 impl Need {
@@ -205,8 +209,87 @@ impl Need {
                 let neighbours = if *next_is_after { &s.after } else { &s.before };
                 groups.iter().any(|&g| neighbours[g as usize] & next != 0)
             }
-            Need::Either { branches, .. } => branches.iter().any(|needs| needs.are_met(s)),
+            Need::Either {
+                one_of, branches, ..
+            } => one_of.is_met(s) && branches.iter().any(|needs| needs.are_met(s)),
         }
+    }
+}
+
+/// The most telling need of every branch of an alternation in one flat list, asked before the
+/// branches one by one: hardly any name has one of them.
+#[derive(Default)]
+struct OneOf {
+    chars: u128,
+    /// The groups that may follow a group, for one branch or another.
+    after: Vec<(u8, u64)>,
+    /// The groups that may precede a group.
+    before: Vec<(u8, u64)>,
+}
+
+impl OneOf {
+    fn of(branches: &[Needs]) -> OneOf {
+        let mut one_of = OneOf::default();
+        for branch in branches {
+            let telling = branch
+                .others
+                .iter()
+                .min_by(|a, b| a.weight().total_cmp(&b.weight()));
+            match telling {
+                Some(need) => one_of.add(need),
+                None => one_of.chars |= branch.all,
+            }
+        }
+        one_of
+    }
+
+    fn add(&mut self, need: &Need) {
+        match need {
+            Need::Char { of, .. } => self.chars |= of,
+            Need::Pair {
+                groups,
+                next,
+                next_is_after,
+                ..
+            } => {
+                let list = if *next_is_after {
+                    &mut self.after
+                } else {
+                    &mut self.before
+                };
+                for &g in groups {
+                    merge(list, g, *next);
+                }
+            }
+            Need::Either { one_of, .. } => {
+                self.chars |= one_of.chars;
+                for &(g, next) in &one_of.after {
+                    merge(&mut self.after, g, next);
+                }
+                for &(g, next) in &one_of.before {
+                    merge(&mut self.before, g, next);
+                }
+            }
+        }
+    }
+
+    fn is_met(&self, s: &Signature) -> bool {
+        s.chars & self.chars != 0
+            || self
+                .after
+                .iter()
+                .any(|&(g, next)| s.after[g as usize] & next != 0)
+            || self
+                .before
+                .iter()
+                .any(|&(g, next)| s.before[g as usize] & next != 0)
+    }
+}
+
+fn merge(list: &mut Vec<(u8, u64)>, group: u8, next: u64) {
+    match list.iter_mut().find(|(g, _)| *g == group) {
+        Some((_, n)) => *n |= next,
+        None => list.push((group, next)),
     }
 }
 
@@ -392,7 +475,11 @@ impl Part {
         }
         if !branches.iter().any(Needs::is_empty) {
             let weight = branches.iter().map(|b| b.weight).sum();
-            all.needs.push(Need::Either { branches, weight });
+            all.needs.push(Need::Either {
+                one_of: OneOf::of(&branches),
+                branches,
+                weight,
+            });
         }
         all
     }

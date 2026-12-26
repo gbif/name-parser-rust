@@ -1746,10 +1746,9 @@ fn stash_bracketed_annotation(ctx: &mut ParseContext, s: String) -> String {
 
 /// A uninomial and the rest of a numbered label of an unnamed group: `Spirochaeta 2`, `Phakellia
 /// 508 (Qld Mus.)`, `Barea Subgroup 4`, `Acinetobacter genomosp. 3`, `Nostoc SAG 60.79`,
-/// `Acidobacteriaceae (Subgroup 1)`. Group 1 is the uninomial, group 2 the label.
-static NUMBERED_UNINOMIAL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^((?:Candidatus(?-u:\s+))?\p{Lu}\p{Ll}+)(?-u:\s+)(\S.*?)(?-u:\s*)$").unwrap()
-});
+/// `Acidobacteriaceae (Subgroup 1)`. Group 1 is the uninomial, group 2 where the label begins.
+static NUMBERED_UNINOMIAL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^((?:Candidatus(?-u:\s+))?\p{Lu}\p{Ll}+)(?-u:\s+)(\S)").unwrap());
 
 /// A capitalised word holding a digit, all that follows a uninomial: an interim code, no author,
 /// `Actia Janzen05`, `Eois BioLep24`, `Priscula Dup9`, `Priscula Ven02/80-085` (#213).
@@ -1808,7 +1807,10 @@ fn stash_numbered_uninomial(ctx: &mut ParseContext, s: String) -> String {
     let Some(caps) = NUMBERED_UNINOMIAL.captures(&s) else {
         return s;
     };
-    let label = caps.get(2).unwrap().as_str();
+    let label = s[caps.get(2).unwrap().start()..].trim_ascii_end();
+    if label.contains('\n') {
+        return s;
+    }
     if UNINOMIAL_CODE.is_match(label) {
         ctx.name.phrase = Some(label.to_string());
         ctx.name.type_ = NameType::Informal;
