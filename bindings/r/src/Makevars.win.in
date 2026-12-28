@@ -3,7 +3,11 @@ TARGET = $(subst 64,x86_64,$(subst 32,i686,$(WIN)))-pc-windows-gnu
 TARGET_DIR = ./rust/target
 LIBDIR = $(TARGET_DIR)/$(TARGET)/@LIBDIR@
 STATLIB = $(LIBDIR)/libnameparser.a
-PKG_LIBS = -L$(LIBDIR) -lnameparser -lws2_32 -ladvapi32 -luserenv -lbcrypt -lntdll -lsynchronization
+# --disable-dynamicbase: since 1.101 Rust uses native thread-local storage on windows-gnu, whose offsets
+# GNU ld before 2.44 (Rtools45 has 2.43) wrongly lists as addresses to relocate. Loaded anywhere but at
+# its preferred address, the DLL then crashed R at the first name. This keeps it there; it can go once
+# every supported Rtools has binutils 2.44.
+PKG_LIBS = -L$(LIBDIR) -lnameparser -lws2_32 -ladvapi32 -luserenv -lbcrypt -lntdll -lsynchronization -Wl,--disable-dynamicbase
 
 all: $(SHLIB) rust_clean
 

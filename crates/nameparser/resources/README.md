@@ -131,6 +131,14 @@ hyphens and spaces, lower-cased.
 The list also tells where a cited work's title starts after the authors' comma (`Nees, Syn. Hepat.`,
 #147), together with the title abbreviations below.
 
+## Rank suffixes (`rank-suffixes.tsv`)
+
+The rank the ending of a suprageneric name tells under each code (`-aceae` is a family under the
+botanical and the bacterial one, `-idae` one under the zoological). The one file here the engine does
+not read: it keeps `rank_utils::suffices_rank_map` (`src/model/enums.rs`) and
+`RankUtils.SUFFICES_RANK_MAP` of name-parser-api aligned. A unit test compares the first with it, the
+`RankSuffixTest` of the Java binding the second. An ending of many genera (`-ia`, `-ina`) stays out.
+
 ## Title abbreviations (`title-abbreviations.txt`)
 
 More abbreviated words of titles (`diagn`, `notizbl`, `tijdschr`), and the first two words of titles

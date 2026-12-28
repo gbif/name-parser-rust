@@ -12,8 +12,7 @@ fn misc_annotations() {
     // group" / "species complex") are stripped; a sensu span becomes the taxonomic
     // note. For binomials
     // an "agg./group/complex" annotation promotes the rank to SPECIES_AGGREGATE;
-    // for trinomials it's stripped silently without touching the rank, so the
-    // trinomial's regular code-driven rank (ZOOLOGICAL → SUBSPECIES) is kept.
+    // for trinomials it's stripped silently without touching the rank.
     assert_name("Feldmannia species")
         .monomial("Feldmannia")
         .nothing_else();
@@ -240,11 +239,15 @@ fn icvcn_binomial_names_and_exceptions() {
 }
 
 #[test]
-#[ignore = "desired: not parsed as a name, not yet supported"]
 fn not_parsed_ocr_errors_to_get_better_precision_recall_ratio() {
-    // group: Not parsed OCR errors to get better precision/recall ratio
-    // currently an OCR artefact ("Mom." for "Momordica") parsed as genus "Mom."
-    assert_unparsable("Mom.alpium (Osbeck, 1778)", NameType::Other);
+    // group: Not parsed OCR errors to get better precision/recall ratio. Here an abbreviated genus,
+    // as "Mo. alpium (Osbeck, 1778)" is
+    assert_name("Mom.alpium (Osbeck, 1778)")
+        .species("Mom.", "alpium")
+        .bas_authors(Some("1778"), &["Osbeck"])
+        .type_(NameType::Informal)
+        .warning(&[warnings::ABBREVIATED_GENUS])
+        .nothing_else();
 }
 
 #[test]
@@ -265,10 +268,14 @@ fn no_parsing_genera_abbreviated_to3_letters_too_rare() {
 fn no_parsing_incertae_sedis() {
     // group: No parsing -- incertae sedis
     assert_unparsable("Incertae sedis", NameType::Placeholder);
-    assert_unparsable(
-        "</i>Hipponicidae<i> incertae sedis</i>",
-        NameType::Placeholder,
-    );
+    // anchored on its taxon, as it is without the tags (#185)
+    assert_placeholder("</i>Hipponicidae<i> incertae sedis</i>")
+        .taxon("Hipponicidae")
+        .taxon_rank(Rank::Unranked)
+        .rank(Rank::Unranked)
+        .phrase("incertae sedis")
+        .warning(&[warnings::XML_TAGS])
+        .nothing_else();
     assert_unparsable("incertae sedis", NameType::Placeholder);
     assert_unparsable("Inc.   sed.", NameType::Placeholder);
     assert_unparsable("inc.sed.", NameType::Placeholder);
@@ -353,7 +360,7 @@ fn no_parsing_camelcase_genus_word() {
     assert_unparsable("PomaTomus", NameType::Other);
     // currently an OCR artefact (mixed case) parsed as a binomial
     assert_unparsable("DizygopUwa stosei", NameType::Other);
-    // currently the bracketed suffix is dropped: uninomial "Oxytox"
+    // currently the uninomial "Oxytox" with the author "idae Lindermann"
     assert_unparsable("Oxytox[idae] Lindermann", NameType::Other);
     // currently a glued label parsed as a uninomial
     assert_unparsable("ScarabaeinGCsp.", NameType::Other);

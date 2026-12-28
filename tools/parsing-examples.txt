@@ -186,7 +186,7 @@ Batesia	Spruce ex Benth., Gen. Pl. 1: 563. 1865.
 Recilia truncatus Dash & Viraktamath, 1998a: 29
 
 ## Qualifiers and doubtful names
-> Open nomenclature (`cf.`, `aff.`, `?`) qualifies an epithet; such a name is `INFORMAL` and the qualifier sits in `epithetQualifier`.
+> Open nomenclature (`cf.`, `aff.`, `?`) qualifies an epithet; such a name is `INFORMAL` and the qualifier sits in `epithetQualifier`. A `?` stays out of the rendered name: the name is `doubtful` and the qualifier field holds it (#243).
 Abies cf. alba
 Pomatoschistus aff. pictus (Malm, 1865)
 Ferganoconcha? oblonga

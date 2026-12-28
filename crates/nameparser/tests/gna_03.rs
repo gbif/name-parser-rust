@@ -18,12 +18,12 @@ fn names_with_the_dagger_char() {
         .bas_authors(Some("1922"), &["Henriksen"])
         .extinct()
         .nothing_else();
-    // Trailing surname-first all-caps initials ("Huia N E") flip to "E.N.Huia"
+    // Trailing surname-first all-caps initials ("Huia N E") flip to "N.E.Huia"
     // per the surname-first author convention.
-    // FIXME(review): undotted initials come out reversed (N.E., not E.N.), and "Huia" is the bird's vernacular name
+    // FIXME(review): "Huia" is the bird's vernacular name
     assert_name("Heteralocha acutirostris (Gould, 1837) Huia N E†")
         .species("Heteralocha", "acutirostris")
-        .comb_authors(None, &["E.N.Huia"])
+        .comb_authors(None, &["N.E.Huia"])
         .bas_authors(Some("1837"), &["Gould"])
         .extinct()
         .nothing_else();
@@ -522,8 +522,7 @@ fn epithets_starting_with_authors_prefixes_de_di_la_von_etc() {
 fn authorship_missing_one_parenthesis() {
     // group: Authorship missing one parenthesis. A bare unmatched closing or
     // opening paren around an authorship-with-year is tolerated — the paren is
-    // ignored and the inner authorship parses as a regular zoological
-    // combination. Year-bearing trinomial → ZOOLOGICAL → SUBSPECIES.
+    // ignored and the inner authorship parses as a regular one.
     assert_name("Ocydromus dalmatinus dalmatinus Dejean, 1831)")
         .infra_species(
             "Ocydromus",

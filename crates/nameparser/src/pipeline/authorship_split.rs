@@ -290,6 +290,7 @@ pub fn find_boundary(tokens: &[Token], ctx: &ParseContext) -> usize {
                     || w.eq_ignore_ascii_case("spec")
                     || w.eq_ignore_ascii_case("species")
                     || w.eq_ignore_ascii_case("indet")
+                    || w.eq_ignore_ascii_case("undet")
                     || (t.text == "nsp" && !have_epithet)
                     // an aggregate marker before any epithet opens the phrase as `sp.` does:
                     // `Acalitus agg. brevitarsus/phyllereus`, `Taraxacum agg.`
@@ -540,21 +541,26 @@ pub fn find_boundary(tokens: &[Token], ctx: &ParseContext) -> usize {
                 // designation (`Collettea a Blazewicz-Paszkowycz & Larsen, 2005`): no
                 // species-group name has a single letter (ICZN Art. 11.9.1), and reading `a` as an
                 // author particle swallowed it into the authorship. The abbreviated particles
-                // `v` (von), `d` (de) and `y` stay particles: `Micropleura v Linstow, 1906`.
+                // `v` (von), `d` (de) and `y` stay particles: `Micropleura v Linstow, 1906`. Before
+                // the marker of an unranked name every letter is the species epithet cut short,
+                // `Passer d. domesticus`, see `stripandstash::repair_letter_epithet`.
                 if after_genus
                     && !have_epithet
                     && w.chars().count() == 1
                     && starts_lower(t)
-                    && !matches!(w, "v" | "d" | "y")
-                    && (i + 1 == n
-                        || (tokens[i + 1].kind == TokenKind::Word && starts_upper(&tokens[i + 1])))
+                    && (is_letter_before_marker(tokens, i)
+                        || (!matches!(w, "v" | "d" | "y")
+                            && (i + 1 == n
+                                || (tokens[i + 1].kind == TokenKind::Word
+                                    && starts_upper(&tokens[i + 1])))))
                 {
                     name_words += 1;
                     have_epithet = true;
                     i += 1;
                     continue;
                 }
-                let weak_particle = is_weak_particle_before_surname(tokens, i);
+                let weak_particle = is_weak_particle_before_surname(tokens, i)
+                    && (have_epithet || !is_epithet_shaped_particle(w));
                 if token::is_particle(&t.text)
                     || looks_like_apostrophe_particle(&t.text)
                     || weak_particle
@@ -630,7 +636,7 @@ pub fn find_boundary(tokens: &[Token], ctx: &ParseContext) -> usize {
             // ... or between the species epithet and an unmarked infraspecific one ("Loranthus
             // incanus Schumach. & Thonn. sessilis Sprague").
             if have_epithet && name_words == 2 {
-                if let Some(epithet) = unmarked_infraspecific_after_author(tokens, i) {
+                if let Some(epithet) = unmarked_infraspecific_after_author(ctx, tokens, i) {
                     i = epithet;
                     continue;
                 }
@@ -642,8 +648,16 @@ pub fn find_boundary(tokens: &[Token], ctx: &ParseContext) -> usize {
             // like "CHIONE ELEVATA".
             if genus_all_caps && after_genus && t.text.chars().count() > 1 && is_all_upper(&t.text)
             {
-                let is_abbrev = i + 1 < n && tokens[i + 1].kind == TokenKind::Dot;
-                if !is_abbrev {
+                // nor by a year or a second author, which follow an author only: "FELIS CATUS
+                // LINNAEUS, 1758", "FELIS CATUS SMITH & JONES". A comma before a word may as well
+                // set the epithet apart from its author: "CHIONE ELEVATA, SAY 1822"
+                let year_at = |k: usize| has_year_token(tokens, k, (k + 1).min(n));
+                let is_author = tokens.get(i + 1).is_some_and(|next| match next.kind {
+                    TokenKind::Dot | TokenKind::Ampersand => true,
+                    TokenKind::Comma => year_at(i + 2),
+                    _ => next.text.eq_ignore_ascii_case("et") || year_at(i + 1),
+                });
+                if !is_author {
                     name_words += 1;
                     have_epithet = true;
                     after_subgenus = false;
@@ -692,6 +706,8 @@ pub fn find_boundary(tokens: &[Token], ctx: &ParseContext) -> usize {
                                 nx.kind == TokenKind::Word
                                     && starts_lower(nx)
                                     && !token::is_particle(&nx.text)
+                                    // "Polyporus (Fr.) d'Archiac"
+                                    && !looks_like_apostrophe_particle(&nx.text)
                             })
                         };
                         // a nothospecies' hybrid sign may stand before it: "Sorbus (Aria) × hybrida"
@@ -716,8 +732,13 @@ pub fn find_boundary(tokens: &[Token], ctx: &ParseContext) -> usize {
                         let code = ctx.requested_code;
                         let subgenus = if trailing_is_epithet {
                             true
-                        } else if abbreviated {
+                        } else if abbreviated || looks_like_apostrophe_particle(&tokens[j].text) {
                             false
+                        } else if next.is_some_and(|nx| nx.kind == TokenKind::OpenParen) {
+                            // of two brackets the second is the basionym author's, "Artemisia
+                            // (Junceum) (Poljakov) Filatova", unless the first is one for certain,
+                            // "Drepanolejeunea (Spruce) (Steph.)"
+                            !BASIONYM_AUTHORS.contains(tokens[j].text.as_str())
                         } else if !has_trailing
                             || nominotypical
                             || rank_requests_infragen
@@ -749,7 +770,7 @@ pub fn find_boundary(tokens: &[Token], ctx: &ParseContext) -> usize {
                     continue;
                 }
                 if name_words == 2 {
-                    if let Some(epithet) = unmarked_infraspecific_after_author(tokens, i) {
+                    if let Some(epithet) = unmarked_infraspecific_after_author(ctx, tokens, i) {
                         i = epithet;
                         continue;
                     }
@@ -937,7 +958,16 @@ fn particle_is_epithet(
 /// "den", "dem" and "ver": particles the table lacks, since they are epithets too ("Agnetina den",
 /// "Gnathopleustes den (Barnard 1969)").
 fn is_weak_particle(word: &str) -> bool {
-    matches!(word, "den" | "dem" | "ver")
+    matches!(word, "den" | "dem" | "ver") || is_epithet_shaped_particle(word)
+}
+
+/// More of them, Dutch, German, Swedish and Arabic, which are only read as particles behind a species
+/// epithet: `van't Hart`, `op de Beeck`, `uit den Boogaart`, `am Ende`, `av Hård`, `ibn Tattou`.
+fn is_epithet_shaped_particle(word: &str) -> bool {
+    matches!(
+        word,
+        "op" | "uit" | "aan" | "am" | "av" | "al" | "ibn" | "van't" | "in't" | "op't"
+    )
 }
 
 /// A weak particle at `i` starts an author only right before a capitalised surname ("Metrocoris
@@ -952,8 +982,13 @@ fn is_weak_particle_before_surname(tokens: &[Token], i: usize) -> bool {
         })
         && tokens.get(i + 4).is_some_and(|d| d.kind == TokenKind::Dot);
     is_weak_particle(&tokens[i].text)
-        && tokens
-            .get(i + 1)
+        // "op de Beeck", "uit den Boogaart"
+        && tokens[i + 1..]
+            .iter()
+            .take(3)
+            .find(|nx| {
+                !(token::is_particle(&nx.text) || is_weak_particle(&nx.text)) || starts_upper(nx)
+            })
             .is_some_and(|nx| nx.kind == TokenKind::Word && starts_upper(nx))
         && !initials_after_comma
 }
@@ -968,7 +1003,7 @@ fn is_weak_particle_before_surname(tokens: &[Token], i: usize) -> bool {
 /// Java call site's `afterAuthor > i` test (see [`mid_name_author_end`]'s doc comment).
 fn consume_mid_name_author(tokens: &[Token], from: usize) -> Option<usize> {
     let n = tokens.len();
-    if from >= n {
+    if from >= n || is_letter_before_marker(tokens, from) {
         return None;
     }
     let first = &tokens[from];
@@ -1004,6 +1039,14 @@ fn consume_mid_name_author(tokens: &[Token], from: usize) -> Option<usize> {
         return None;
     }
     None
+}
+
+/// A lower-case letter right before the marker of an unranked infraspecific name.
+fn is_letter_before_marker(tokens: &[Token], i: usize) -> bool {
+    tokens[i].kind == TokenKind::Word
+        && tokens[i].text.len() == 1
+        && starts_lower(&tokens[i])
+        && tokens.get(i + 1).is_some_and(|t| t.text == "infrasp")
 }
 
 /// Lower-case words that open a note or a citation after an author, never an epithet.
@@ -1094,7 +1137,12 @@ const NOTE_WORDS: &[&str] = &[
 /// after it is a capitalised word or a basionym bracket. An autonym ends the name on the species
 /// epithet repeated and carries no author ("Aaronsohnia factorovskyi Warb. & Eig. factorovskyi",
 /// #207); the repeat is evidence enough for a species author ending on a plain surname too.
-pub(crate) fn unmarked_infraspecific_after_author(tokens: &[Token], from: usize) -> Option<usize> {
+/// Given apart ([`ParseContext::ends_on_infraspecific_epithet`]), its author need not follow.
+pub(crate) fn unmarked_infraspecific_after_author(
+    ctx: &ParseContext,
+    tokens: &[Token],
+    from: usize,
+) -> Option<usize> {
     let n = tokens.len();
     // not after a rank marker: there the epithet is still to come ("var. (?) pubescens Benth.")
     let mut before = from;
@@ -1181,8 +1229,9 @@ pub(crate) fn unmarked_infraspecific_after_author(tokens: &[Token], from: usize)
     }
     let t = tokens.get(j)?;
     let w = t.text.as_str();
+    let last = j + 1 == n && ctx.ends_on_infraspecific_epithet();
     let spaced = tokens[j - 1].end < t.start
-        && (autonym || tokens.get(j + 1).is_some_and(|nx| t.end < nx.start));
+        && (autonym || last || tokens.get(j + 1).is_some_and(|nx| t.end < nx.start));
     let epithet = t.kind == TokenKind::Word
         && spaced
         && w.chars().count() >= 3
@@ -1199,6 +1248,7 @@ pub(crate) fn unmarked_infraspecific_after_author(tokens: &[Token], from: usize)
                 | "cf"
                 | "aff"
                 | "indet"
+                | "undet"
                 | "agg"
                 | "group"
                 | "complex"
@@ -1210,10 +1260,10 @@ pub(crate) fn unmarked_infraspecific_after_author(tokens: &[Token], from: usize)
             .is_some_and(|a| a.kind == TokenKind::Word && starts_upper(a)),
         _ => false,
     };
-    (epithet && (author_follows || autonym)).then_some(j)
+    (epithet && (author_follows || autonym || last)).then_some(j)
 }
 
-/// The marker word "ser" or "subser" at `i` — real epithets too — is undotted and followed by an
+/// The marker word "ser" or "subser" at `i`, or one written out — real epithets too — is undotted and followed by an
 /// author with a year, or by nothing at all: a species epithet, not the botanical rank ("Serina
 /// ser Gredler, 1898", "Serina subser Gredler, 1898" — snails; "Serina ser" with its authorship
 /// given apart). A made-up rank ("grex", "genitor") is an epithet unless a whole capitalised word
@@ -1243,7 +1293,18 @@ pub(crate) fn is_epithet_before_dated_author(
             || has_year_token(tokens, k, tokens.len())
             || ctx.name.published_in_year.is_some();
     }
-    if !matches!(tokens[i].text.as_str(), "ser" | "subser") {
+    let written_out = rank_markers::is_written_out_infrageneric(&tokens[i].text);
+    if written_out {
+        // a marker before its epithet only: "Aus series"
+        let dot = usize::from(tokens.get(i + 1).is_some_and(|t| t.kind == TokenKind::Dot));
+        if !tokens
+            .get(i + 1 + dot)
+            .is_some_and(|t| t.kind == TokenKind::Word && starts_upper(t))
+        {
+            return true;
+        }
+    }
+    if !written_out && !matches!(tokens[i].text.as_str(), "ser" | "subser") {
         return false;
     }
     if i + 1 == tokens.len() {
@@ -1607,7 +1668,19 @@ pub fn is_apostrophe_particle(s: &str) -> bool {
 /// least one character precedes the apostrophe" is a zero-vs-nonzero question — the byte
 /// offset agrees with Java's UTF-16 code-unit index on that question regardless of what
 /// (possibly multi-byte/astral) characters precede it.
+///
+/// Rust-only: so does an Arabic article joined to the surname by a hyphen, `al-Safadi`, `el-Hadidi`.
+/// Other capitals after a hyphen are an epithet's: `novae-Angliae`.
 fn looks_like_apostrophe_particle(s: &str) -> bool {
+    if let Some((article, surname)) = s.split_once('-') {
+        if matches!(
+            article,
+            "al" | "el" | "as" | "ad" | "ar" | "at" | "az" | "ul" | "ibn" | "abu"
+        ) && surname.starts_with(char::is_uppercase)
+        {
+            return true;
+        }
+    }
     let Some(apo) = s.find('\'') else {
         return false;
     };
@@ -1655,7 +1728,13 @@ pub(crate) fn single_letter_designation(tokens: &[Token], i: usize) -> Option<us
         };
         let dot_next = tokens.get(i + 1).is_some_and(|t| t.kind == TokenKind::Dot);
         let epithet_follows = lower_word_at(i + 1) || (dot_next && lower_word_at(i + 2));
-        return (!epithet_follows).then_some(1);
+        // Nor the initial of an author, glued to the next capital: "subsp. R.Br."
+        let initial = dot_next
+            && starts_upper(&tokens[i])
+            && tokens.get(i + 2).is_some_and(|t| {
+                t.kind == TokenKind::Word && starts_upper(t) && t.start == tokens[i + 1].end
+            });
+        return (!epithet_follows && !initial).then_some(1);
     }
     if tokens
         .get(i)

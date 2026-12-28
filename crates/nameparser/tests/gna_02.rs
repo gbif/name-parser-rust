@@ -8,7 +8,7 @@ use nameparser::model::{NameType, NomCode, Rank};
 #[test]
 fn binomials_with_an_abbreviated_genus() {
     // group: Binomials with an abbreviated genus — INFORMAL with ABBREVIATED_GENUS
-    // warning. Year-bearing trinomials → SUBSPECIES via the zoological-trinomial rule.
+    // warning.
     assert_name("M. alpium")
         .species("M.", "alpium")
         .type_(NameType::Informal)
@@ -139,9 +139,8 @@ fn binomials_with_mc_and_mac_authors() {
 
 #[test]
 fn infraspecies_without_rank_iczn() {
-    // group: Infraspecies without rank (ICZN). Trinomials whose authorship carries a
-    // year are inferred as zoological → bumped to SUBSPECIES; pure trinomials with no
-    // code signal stay INFRASPECIFIC_NAME.
+    // group: Infraspecies without rank (ICZN). They are INFRASPECIFIC_NAME without a code, also
+    // with a year in the authorship: it is no evidence for the zoological code (#60).
     assert_name("Myotis fimbriatus taiwanensis Ärnbäck-Christie-Linde, 1908")
         .infra_species(
             "Myotis",
@@ -261,7 +260,7 @@ fn legacy_iczn_names_with_rank() {
 fn infraspecies_with_rank_icn() {
     // group: Infraspecies with rank (ICN). Botanical rank markers kept in canonical
     // (var., f., subsp., morph., natio, prol., convar., …); zoological subspecies
-    // drop the marker per ICZN convention. Year on author → ZOOLOGICAL inference.
+    // drop the marker per ICZN convention. A year on the author tells no code (#60).
     assert_name("Cantharellus sinuosus var. multiplex(A.H.Sm.) Romagn., 1995")
         .infra_species("Cantharellus", "sinuosus", Rank::Variety, "multiplex")
         .comb_authors(Some("1995"), &["Romagn."])
@@ -373,23 +372,30 @@ fn infraspecies_with_rank_icn() {
         .comb_authors(None, &["Rosenst."])
         .specific_authors(None, &["L."])
         .nothing_else();
-    // "agamosp." marker — parser captures the chloocladus token as infrasp epithet
-    // but the rank stays SPECIES (per RankMarkers.put("agamosp", Rank.SPECIES)).
+    // an agamospecies within a species: a trinomial whose rank is unknown (Java: SPECIES)
     assert_name("Rubus fruticosus agamosp. chloocladus (W.C.R. Watson) A. & D. Löve")
-        .infra_species("Rubus", "fruticosus", Rank::Species, "chloocladus")
+        .infra_species(
+            "Rubus",
+            "fruticosus",
+            Rank::InfraspecificName,
+            "chloocladus",
+        )
         .comb_authors(None, &["A.Löve", "D.Löve"])
         .bas_authors(None, &["W.C.R.Watson"])
+        .warning(&[nameparser::model::warnings::AGAMO_MARKER])
         .nothing_else();
     assert_name("Rubus fruticosus L. agamossp. discolor (Weihe & Nees) A. & D. Löve")
         .infra_species("Rubus", "fruticosus", Rank::Subspecies, "discolor")
         .comb_authors(None, &["A.Löve", "D.Löve"])
         .bas_authors(None, &["Weihe", "Nees"])
         .specific_authors(None, &["L."])
+        .warning(&[nameparser::model::warnings::AGAMO_MARKER])
         .nothing_else();
     assert_name("Rubus fruticosus agamovar. graecensis (W.Maurer) A. & D. Löve")
         .infra_species("Rubus", "fruticosus", Rank::Variety, "graecensis")
         .comb_authors(None, &["A.Löve", "D.Löve"])
         .bas_authors(None, &["W.Maurer"])
+        .warning(&[nameparser::model::warnings::AGAMO_MARKER])
         .nothing_else();
     assert_name("Polypodium pectinatum L.f. typica Rosenst.")
         .infra_species("Polypodium", "pectinatum", Rank::Form, "typica")

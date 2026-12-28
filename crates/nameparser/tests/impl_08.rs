@@ -403,12 +403,8 @@ fn bold_placeholder() {
         .type_(NameType::Informal)
         .nothing_else();
 
-    assert_informal("GenusANIC_3")
-        .taxon("Genus")
-        .taxon_rank(Rank::Unranked)
-        .rank(Rank::Unranked)
-        .phrase("ANIC_3")
-        .nothing_else();
+    // the word is no taxon (#211), as in `Genus ANIC_3`
+    assert_unparsable("GenusANIC_3", NameType::Placeholder);
 }
 
 /// http://dev.gbif.org/issues/browse/POR-3069

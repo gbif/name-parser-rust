@@ -15,9 +15,9 @@
 
 use std::sync::LazyLock;
 
-use regex::Regex;
+use crate::rx::Regex;
 
-use crate::model::{warnings, NomCode, Rank};
+use crate::model::{warnings, NamePart, NomCode, Rank};
 use crate::pipeline::authorship_parser::{is_sanctioning_author, AuthState};
 use crate::pipeline::ParseContext;
 
@@ -56,8 +56,15 @@ pub(crate) fn infer(ctx: &mut ParseContext, auth_state: Option<&AuthState>) {
     // A named hybrid is botanical: zoology and bacteriology name no hybrids. Not with a bracketed
     // subgenus, rarer in botany than in zoology: the water flea "Daphnia (Daphnia) x krausi
     // Flossner 1993" is no plant. A cultivar hybrid's rank pinned the cultivated-plant code above.
+    // A nothosubgenus is one by its rank, "Rubus nothosubgen. Cylarubus" (ICN Art. H.3).
     let hybrid = ctx.name.notho.as_ref().is_some_and(|n| !n.is_empty());
-    if hybrid && ctx.name.infrageneric_epithet.is_none() {
+    let nothosubgenus = ctx.name.rank == Rank::Subgenus
+        && ctx
+            .name
+            .notho
+            .as_ref()
+            .is_some_and(|n| n.contains(&NamePart::Infrageneric));
+    if hybrid && (ctx.name.infrageneric_epithet.is_none() || nothosubgenus) {
         ctx.name.code = Some(NomCode::Botanical);
         return;
     }
@@ -92,7 +99,10 @@ pub(crate) fn infer(ctx: &mut ParseContext, auth_state: Option<&AuthState>) {
     // (ICN Rec. 21A) and the prokaryote code with "subgen." (Rule 10c). Of the 115k such names in
     // ChecklistBank, 3 are botanical, and those are subgenera too. Undated it may still be a
     // botanical subdivision ("Werneria (Euwerneria)") or a basionym author.
-    if ctx.name.rank == Rank::InfragenericName
+    // A caller who says it is a subgenus takes nothing from that.
+    let subgenus_hint =
+        ctx.name.rank == Rank::Subgenus && ctx.requested_rank == Some(Rank::Subgenus);
+    if (ctx.name.rank == Rank::InfragenericName || subgenus_hint)
         && !ctx.infrageneric_rank_marker
         && !ctx.bracketed_infrageneric_marker
         && !ctx.written_out_infrageneric_marker

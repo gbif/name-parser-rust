@@ -4,7 +4,7 @@
 
 mod common;
 use common::*;
-use nameparser::model::{warnings, NamePart, NomCode, Rank};
+use nameparser::model::{warnings, NamePart, NameType, NomCode, Rank};
 
 #[test]
 fn rare_infraspecific_markers() {
@@ -55,12 +55,6 @@ fn race_marker() {
             "agamus",
         )
         .comb_authors(None, &["Namysl."])
-        .nothing_else();
-    // the numbered physiological race of a plant pathogen is no rank
-    assert_name("Fusarium oxysporum f. sp. cubense race 4")
-        .infra_species("Fusarium", "oxysporum", Rank::FormaSpecialis, "cubense")
-        .code(NomCode::Botanical)
-        .partial("race")
         .nothing_else();
     // with no epithet after it, "r." ends an abbreviated author name
     assert_name("Rubus deznensis Ny r.")
@@ -636,5 +630,449 @@ fn subp_is_a_misspelt_subspecies_marker() {
         .nothing_else();
     assert_name("Carex canescens subp. disjuncta")
         .infra_species("Carex", "canescens", Rank::Subspecies, "disjuncta")
+        .nothing_else();
+}
+
+/// A rank written out, or with the marker the formatter writes, became an epithet and the epithet
+/// an author.
+#[test]
+fn ranks_written_out() {
+    for (name, rank) in [
+        ("Homo sapiens subspecies neanderthalensis", Rank::Subspecies),
+        ("Homo sapiens varietas neanderthalensis", Rank::Variety),
+        (
+            "Homo sapiens supervar. neanderthalensis",
+            Rank::Supervariety,
+        ),
+        ("Homo sapiens superf. neanderthalensis", Rank::Superform),
+    ] {
+        assert_name(name)
+            .infra_species("Homo", "sapiens", rank, "neanderthalensis")
+            .nothing_else();
+    }
+    assert_name("Rubus alpinus L. subspecies montanus Mill.")
+        .infra_species("Rubus", "alpinus", Rank::Subspecies, "montanus")
+        .comb_authors(None, &["Mill."])
+        .specific_authors(None, &["L."])
+        .nothing_else();
+    assert_name("Vibrio alginolyticus chemovar iophagus")
+        .infra_species("Vibrio", "alginolyticus", Rank::Chemovar, "iophagus")
+        .code(NomCode::Bacterial)
+        .nothing_else();
+    assert_name("Drosophila subgenus Sophophora")
+        .infrageneric_at("Drosophila", Rank::Subgenus, "Sophophora")
+        .nothing_else();
+    assert_name("Rosa L. subgenus Caninae DC.")
+        .infrageneric_at("Rosa", Rank::Subgenus, "Caninae")
+        .comb_authors(None, &["DC."])
+        .generic_authors(None, &["L."])
+        .nothing_else();
+    for (name, rank) in [
+        ("Rosa section Caninae Lindl.", Rank::SectionBotany),
+        ("Rosa sectio Caninae Lindl.", Rank::SectionBotany),
+        ("Rosa subsection Caninae Lindl.", Rank::SubsectionBotany),
+        ("Rosa series Caninae Lindl.", Rank::SeriesBotany),
+        ("Rosa superser. Caninae Lindl.", Rank::SuperseriesBotany),
+    ] {
+        assert_name(name)
+            .infrageneric_at("Rosa", rank, "Caninae")
+            .comb_authors(None, &["Lindl."])
+            .code(NomCode::Botanical)
+            .nothing_else();
+    }
+    // an epithet before an author with a year
+    assert_name("Pheidole series Wilson, 2003")
+        .species("Pheidole", "series")
+        .comb_authors(Some("2003"), &["Wilson"])
+        .nothing_else();
+}
+
+/// The hybrid ranks of ICN Art. H.3.1 and H.12.2.
+#[test]
+fn nothotaxon_ranks() {
+    assert_name("Ptilostemon nsect. Platon Greuter")
+        .infrageneric_at("Ptilostemon", Rank::SectionBotany, "Platon")
+        .comb_authors(None, &["Greuter"])
+        .notho(&[NamePart::Infrageneric])
+        .code(NomCode::Botanical)
+        .nothing_else();
+    assert_name("Mentha nothosp. smithiana R.A.Graham")
+        .species("Mentha", "smithiana")
+        .comb_authors(None, &["R.A.Graham"])
+        .notho(&[NamePart::Specific])
+        .code(NomCode::Botanical)
+        .nothing_else();
+    // published as a nothomorph, treated as a variety; it was a zoological morph
+    for marker in ["nothomorph.", "nm."] {
+        assert_name(&format!("Mentha ×piperita {marker} citrata (Ehrh.) Boivin"))
+            .infra_species("Mentha", "piperita", Rank::Variety, "citrata")
+            .bas_authors(None, &["Ehrh."])
+            .comb_authors(None, &["Boivin"])
+            .notho(&[NamePart::Specific, NamePart::Infraspecific])
+            .code(NomCode::Botanical)
+            .nothing_else();
+    }
+}
+
+#[test]
+fn klepton_before_the_epithet() {
+    for name in [
+        "Pelophylax kl. esculentus (Linnaeus, 1758)",
+        "Pelophylax klepton esculentus (Linnaeus, 1758)",
+    ] {
+        assert_name(name)
+            .species("Pelophylax", "esculentus")
+            .bas_authors(Some("1758"), &["Linnaeus"])
+            .code(NomCode::Zoological)
+            .nothing_else();
+    }
+}
+
+/// The agamospecies and microspecies of apomictic plants are species, and a warning tells the marker.
+/// It was a species missing its epithet, or the epithet itself.
+#[test]
+fn agamospecies_and_microspecies() {
+    for (marker, warning) in [
+        ("agamosp.", warnings::AGAMO_MARKER),
+        ("agamospecies", warnings::AGAMO_MARKER),
+        ("microsp.", warnings::MICROSPECIES_MARKER),
+        ("microspecies", warnings::MICROSPECIES_MARKER),
+    ] {
+        assert_name(&format!("Taraxacum {marker} alatum H.Lindb."))
+            .species("Taraxacum", "alatum")
+            .comb_authors(None, &["H.Lindb."])
+            .warning(&[warning])
+            .nothing_else();
+        // within a species, a trinomial of unknown rank
+        assert_name(&format!(
+            "Rubus fruticosus {marker} chloocladus W.C.R.Watson"
+        ))
+        .infra_species(
+            "Rubus",
+            "fruticosus",
+            Rank::InfraspecificName,
+            "chloocladus",
+        )
+        .comb_authors(None, &["W.C.R.Watson"])
+        .warning(&[warning])
+        .nothing_else();
+    }
+    // a new one
+    for (marker, warning) in [
+        ("agamosp.", warnings::AGAMO_MARKER),
+        ("microsp.", warnings::MICROSPECIES_MARKER),
+    ] {
+        assert_name(&format!("Taraxacum alatum {marker} nov."))
+            .species("Taraxacum", "alatum")
+            .nom_note("sp. nov.")
+            .warning(&[warning])
+            .nothing_else();
+    }
+    assert_name("Taraxacum sect. Ruderalia agamosp. alatum")
+        .species_ig("Taraxacum", "Ruderalia", "alatum")
+        .warning(&[warnings::AGAMO_MARKER])
+        .nothing_else();
+    // undetermined, like `sp.`
+    assert_informal("Rubus agamosp. A")
+        .taxon("Rubus")
+        .taxon_rank(Rank::Genus)
+        .rank(Rank::Species)
+        .phrase("sp. A")
+        .warning(&[warnings::AGAMO_MARKER])
+        .nothing_else();
+    // `microspora` abbreviated, no marker
+    assert_name("Athelia microsp. Karst.")
+        .species("Athelia", "microsp")
+        .comb_authors(None, &["Karst."])
+        .nothing_else();
+}
+
+/// An apomictic taxon below the species has the rank of the plain marker, and the same warning. Most
+/// spellings were unknown: `agamof.` became the epithet, `agamosubsp.` was left unparsed.
+#[test]
+fn apomictic_infraspecific_markers() {
+    for (marker, rank) in [
+        ("agamossp.", Rank::Subspecies),
+        ("agamosubsp.", Rank::Subspecies),
+        ("agamosubspecies", Rank::Subspecies),
+        ("agamovar.", Rank::Variety),
+        ("agamovarietas", Rank::Variety),
+        ("agamosubvar.", Rank::Subvariety),
+        ("agamof.", Rank::Form),
+        ("agamoforma", Rank::Form),
+    ] {
+        assert_name(&format!(
+            "Rubus fruticosus L. {marker} graecensis (W.Maurer) Weber"
+        ))
+        .infra_species("Rubus", "fruticosus", rank, "graecensis")
+        .specific_authors(None, &["L."])
+        .bas_authors(None, &["W.Maurer"])
+        .comb_authors(None, &["Weber"])
+        .warning(&[warnings::AGAMO_MARKER])
+        .nothing_else();
+    }
+    // two levels
+    assert_name("Rubus fruticosus agamossp. discolor agamovar. graecensis")
+        .infra_species("Rubus", "fruticosus", Rank::Variety, "graecensis")
+        .warning(&[
+            warnings::AGAMO_MARKER,
+            "Removed: subsp. discolor",
+            warnings::QUADRINOMIAL,
+        ])
+        .nothing_else();
+    // an epithet and a genus that open alike
+    assert_name("Agamopus agamovarius Smith")
+        .species("Agamopus", "agamovarius")
+        .comb_authors(None, &["Smith"])
+        .nothing_else();
+}
+
+/// The races of a plant pathogen are told by the host cultivars they infect and carry a number, which
+/// was lost: "race" was left unparsed, or became an epithet.
+#[test]
+fn physiological_races() {
+    for (name, rank, epithet, code, phrase) in [
+        (
+            "Puccinia graminis f. sp. tritici race 5",
+            Rank::FormaSpecialis,
+            "tritici",
+            NomCode::Botanical,
+            "race 5",
+        ),
+        (
+            "Puccinia graminis f. sp. tritici race TTKSK (Ug99)",
+            Rank::FormaSpecialis,
+            "tritici",
+            NomCode::Botanical,
+            "race TTKSK (Ug99)",
+        ),
+        (
+            "Puccinia graminis f. sp. tritici strain 5",
+            Rank::FormaSpecialis,
+            "tritici",
+            NomCode::Botanical,
+            "strain 5",
+        ),
+        (
+            "Puccinia graminis f. sp. tritici (race 15B-1)",
+            Rank::FormaSpecialis,
+            "tritici",
+            NomCode::Botanical,
+            "race 15B-1",
+        ),
+        (
+            "Puccinia graminis pv. tomato race 1",
+            Rank::Pathovar,
+            "tomato",
+            NomCode::Bacterial,
+            "race 1",
+        ),
+        (
+            "Puccinia graminis f. sp. cubense tropical race 4",
+            Rank::FormaSpecialis,
+            "cubense",
+            NomCode::Botanical,
+            "tropical race 4",
+        ),
+    ] {
+        assert_name(name)
+            .infra_species("Puccinia", "graminis", rank, epithet)
+            .code(code)
+            .type_(NameType::Informal)
+            .phrase(phrase)
+            .nothing_else();
+    }
+    assert_name("Puccinia graminis f. sp. tritici Erikss. & Henning race 5")
+        .infra_species("Puccinia", "graminis", Rank::FormaSpecialis, "tritici")
+        .comb_authors(None, &["Erikss.", "Henning"])
+        .code(NomCode::Botanical)
+        .type_(NameType::Informal)
+        .phrase("race 5")
+        .nothing_else();
+    assert_name("Bremia lactucae race 5")
+        .species("Bremia", "lactucae")
+        .type_(NameType::Informal)
+        .phrase("race 5")
+        .nothing_else();
+}
+
+/// `Var.` and `SUBSP.` were taken for authors.
+#[test]
+fn capitalised_ranks() {
+    assert_name("Eburodacrys mexicana Var. interrupta")
+        .infra_species("Eburodacrys", "mexicana", Rank::Variety, "interrupta")
+        .nothing_else();
+    assert_name("Quercus robur L. Var. fastigiata Lam.")
+        .infra_species("Quercus", "robur", Rank::Variety, "fastigiata")
+        .comb_authors(None, &["Lam."])
+        .specific_authors(None, &["L."])
+        .nothing_else();
+    assert_name("Rosa Sect. Caninae Lindl.")
+        .infrageneric_at("Rosa", Rank::SectionBotany, "Caninae")
+        .comb_authors(None, &["Lindl."])
+        .code(NomCode::Botanical)
+        .nothing_else();
+    assert_name("QUERCUS ROBUR SUBSP. ROBUR")
+        .infra_species("Quercus", "robur", Rank::Subspecies, "robur")
+        .autonym()
+        .nothing_else();
+    assert_name("CAREX CF. FLAVA")
+        .species("Carex", "flava")
+        .qualifiers(&[(NamePart::Specific, "cf.")])
+        .type_(NameType::Informal)
+        .nothing_else();
+    // Seringe is an author, as is anyone followed by a year
+    assert_name("Rosa Ser.")
+        .monomial("Rosa")
+        .comb_authors(None, &["Ser."])
+        .nothing_else();
+    assert_name("Aus bus Forma, 1900")
+        .species("Aus", "bus")
+        .comb_authors(Some("1900"), &["Forma"])
+        .nothing_else();
+}
+
+/// In a name all in capitals an author became the last epithet.
+#[test]
+fn shouted_authors() {
+    assert_name("FELIS CATUS LINNAEUS, 1758")
+        .species("Felis", "catus")
+        .comb_authors(Some("1758"), &["Linnaeus"])
+        .nothing_else();
+    assert_name("FELIS CATUS SMITH & JONES, 1900")
+        .species("Felis", "catus")
+        .comb_authors(Some("1900"), &["Smith", "Jones"])
+        .nothing_else();
+    assert_name("PARUS MAJOR NEWTONI PRAZAK, 1894")
+        .infra_species("Parus", "major", Rank::InfraspecificName, "newtoni")
+        .comb_authors(Some("1894"), &["Prazak"])
+        .nothing_else();
+    assert_name("FELIDAE FISCHER, 1817")
+        .monomial("Felidae")
+        .comb_authors(Some("1817"), &["Fischer"])
+        .nothing_else();
+    assert_name("CHIONE ELEVATA VULGARIS")
+        .infra_species("Chione", "elevata", Rank::InfraspecificName, "vulgaris")
+        .nothing_else();
+}
+
+/// Of two infrageneric ranks the second became the species epithet.
+#[test]
+fn the_lowest_infrageneric_rank_names_the_taxon() {
+    assert_name("Carex subg. Vignea sect. Ovales Kunth")
+        .infrageneric_at("Carex", Rank::SectionBotany, "Ovales")
+        .comb_authors(None, &["Kunth"])
+        .code(NomCode::Botanical)
+        .warning(&["Removed: subg. Vignea"])
+        .nothing_else();
+    assert_name("Rosa (subg. Rosa) sect. Caninae DC.")
+        .infrageneric_at("Rosa", Rank::SectionBotany, "Caninae")
+        .comb_authors(None, &["DC."])
+        .code(NomCode::Botanical)
+        .warning(&["Removed: subg. Rosa"])
+        .nothing_else();
+    assert_name("Astragalus L. subg. Phaca (L.) Bunge sect. Cenantrum Koch")
+        .infrageneric_at("Astragalus", Rank::SectionBotany, "Cenantrum")
+        .comb_authors(None, &["Koch"])
+        .generic_authors(None, &["L."])
+        .code(NomCode::Botanical)
+        .warning(&["Removed: subg. Phaca (L.) Bunge"])
+        .nothing_else();
+}
+
+#[test]
+fn aggregates_above_and_below_a_group() {
+    for name in [
+        "Drosophila melanogaster species subgroup",
+        "Drosophila melanogaster subgroup",
+        "Drosophila melanogaster subcomplex",
+        "Drosophila melanogaster supercomplex",
+    ] {
+        assert_name(name)
+            .binomial("Drosophila", None, "melanogaster", Rank::SpeciesAggregate)
+            .nothing_else();
+    }
+}
+
+/// With a space after the hybrid sign the name was an unparsable hybrid formula.
+#[test]
+fn a_cross_between_rank_and_epithet() {
+    for name in [
+        "Mentha × piperita var. × citrata",
+        "Mentha ×piperita var. ×citrata",
+    ] {
+        assert_name(name)
+            .infra_species("Mentha", "piperita", Rank::Variety, "citrata")
+            .notho(&[NamePart::Specific, NamePart::Infraspecific])
+            .code(NomCode::Botanical)
+            .nothing_else();
+    }
+    // what the formatter writes for one without a marker reads back
+    let n = nameparser::parse_name("Pyrocrataegus willei ×libidi L.L.Daniel", None, None, None)
+        .expect("a name");
+    let canonical = n.canonical_name().expect("a canonical name");
+    assert_eq!(canonical, "Pyrocrataegus willei ×libidi L.L.Daniel");
+    assert_name(&canonical)
+        .infra_species("Pyrocrataegus", "willei", Rank::InfraspecificName, "libidi")
+        .notho(&[NamePart::Infraspecific])
+        .comb_authors(None, &["L.L.Daniel"])
+        .code(NomCode::Botanical)
+        .nothing_else();
+    assert_unparsable("Abies alba var. nigra × Abies nigra", NameType::Formula);
+}
+
+/// The Greek letter of a variety after the author of the species: the epithet was left over, or it
+/// was an author, "Smith dumetorum".
+#[test]
+fn a_greek_letter_after_the_species_author() {
+    for name in [
+        "Rosa canina Smith β dumetorum",
+        "Rosa canina Smith β. dumetorum",
+        "Rosa canina Smith, β dumetorum",
+    ] {
+        assert_name(name)
+            .infra_species("Rosa", "canina", Rank::InfraspecificName, "dumetorum")
+            .specific_authors(None, &["Smith"])
+            .nothing_else();
+    }
+}
+
+#[test]
+fn family_group_names_with_a_short_stem() {
+    // the family was taken for a genus and the tribe for its subdivision
+    for (name, uninomial, rank) in [
+        ("Apidae tribe Apini", "Apini", Rank::Tribe),
+        ("Suidae trib. Suini", "Suini", Rank::Tribe),
+        ("Poeae subtrib. Poinae", "Poinae", Rank::Subtribe),
+        ("Boidae subfam. Boinae", "Boinae", Rank::Subfamily),
+    ] {
+        assert_name(name)
+            .monomial_rank(uninomial, rank)
+            .nothing_else();
+    }
+}
+
+#[test]
+fn family_group_ranks_written_out() {
+    // in lower case the rank was the epithet of a missing genus, in capitals a genus
+    for (name, uninomial, rank) in [
+        ("tribe Poeae", "Poeae", Rank::Tribe),
+        ("tribus Poeae", "Poeae", Rank::Tribe),
+        ("Poaceae supertribe Poodae", "Poodae", Rank::Supertribe),
+        ("Poaceae subfamilia Pooideae", "Pooideae", Rank::Subfamily),
+        ("Poaceae subtribus Poinae", "Poinae", Rank::Subtribe),
+        ("family Palmae", "Palmae", Rank::Family),
+    ] {
+        assert_name(name)
+            .monomial_rank(uninomial, rank)
+            .nothing_else();
+    }
+    assert_name("Family Carabidae Latreille, 1802")
+        .monomial_rank("Carabidae", Rank::Family)
+        .comb_authors(Some("1802"), &["Latreille"])
+        .nothing_else();
+    assert_name("superfamily Apoidea Latreille")
+        .monomial_rank("Apoidea", Rank::Superfamily)
+        .comb_authors(None, &["Latreille"])
         .nothing_else();
 }

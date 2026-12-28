@@ -10,3 +10,18 @@ members = ["crates/nameparser", "crates/nameparser-cli", "crates/nameparser-ffi"
 # `version.workspace = true`. See RELEASE.md.
 [workspace.package]
 version = "0.5.1"
+
+# Tests run on this profile, and most of their time goes into the regex engines compiling and
+# matching patterns. Optimising just those crates cuts a full test run from 15 s to under 5 s and
+# costs nothing measurable at build time. Line tables are all a backtrace needs; full debug info
+# made `target/` half as big again (set `debug = true` for a session in a debugger).
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package]
+aho-corasick = { opt-level = 2 }
+fancy-regex = { opt-level = 2 }
+memchr = { opt-level = 2 }
+regex-automata = { opt-level = 2 }
+regex-syntax = { opt-level = 2 }
+unicode-normalization = { opt-level = 2 }

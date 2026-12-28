@@ -95,7 +95,7 @@ java --enable-native-access=ALL-UNNAMED -Dnameparser.ffi.lib=$PWD/target/release
   `../../testdata/golden/expected-parse.jsonl` — the same snapshot `parse_golden.rs` and the R
   binding check, regenerated from the Rust CLI (`NameParserImpl` was removed at 5.0.0, so this is
   the current Rust output, not a Java oracle) — mapping each row through
-  `StructCodec.toParseResult`: **~8,017 compared, 0 diffs** — `StructCodec`'s end-to-end correctness proof.
+  `StructCodec.toParseResult`: **4,302 compared, 0 diffs** — `StructCodec`'s end-to-end correctness proof.
   Prints a compared/diffs tally to stdout and up to 20 example diffs to stderr on failure. (Uses a
   test-scope Gson to structurally compare the decoded `ParsedName`s; the shipped binding doesn't use Gson.)
 - `jmh/` — a separate, standalone JMH module (own `pom.xml`, not part of a reactor with this

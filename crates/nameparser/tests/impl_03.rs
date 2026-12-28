@@ -317,6 +317,7 @@ fn infra_generic() {
     assert_name("Rubus nothosubgen. Cylarubus")
         .infrageneric_at("Rubus", Rank::Subgenus, "Cylarubus")
         .notho(&[NamePart::Infrageneric])
+        .code(NomCode::Botanical)
         .nothing_else();
 
     assert_name_rank("Arrhoges (Antarctohoges)", Rank::Subgenus)

@@ -399,3 +399,72 @@ fn in_authors_alike_on_both_paths() {
         assert_paths_agree(name, authorship);
     }
 }
+
+#[test]
+fn an_in_author_may_open_with_a_particle() {
+    // the two authors were fused: "Haime in d'Archiac"
+    assert_name_auth(
+        "Placosmilia cymbula",
+        "Milne Edwards & Haime in d'Archiac & Haime, 1853",
+    )
+    .species("Placosmilia", "cymbula")
+    .comb_authors(Some("1853"), &["Milne Edwards", "Haime"])
+    .comb_in_authors(&["d'Archiac", "Haime"])
+    .published_in("d'Archiac & Haime, 1853")
+    .published_in_year(Some(1853))
+    .nothing_else();
+    assert_name_auth("Aus bus", "(Kner in von Siebold, 1850) Smith, 1900")
+        .species("Aus", "bus")
+        .bas_authors(Some("1850"), &["Kner"])
+        .bas_in_authors(&["von Siebold"])
+        .comb_authors(Some("1900"), &["Smith"])
+        .published_in("von Siebold, 1850")
+        .published_in_year(Some(1850))
+        .nothing_else();
+    for (authorship, author, host) in [
+        ("Temminck in de Haan, 1844", "Temminck", "de Haan"),
+        ("Verrall in v. Röder, 1887", "Verrall", "v.Röder"),
+        (
+            "Bleeker in van der Hoeven, 1845",
+            "Bleeker",
+            "van der Hoeven",
+        ),
+    ] {
+        assert_eq!(
+            in_authors("Aus bus", authorship),
+            (vec![author.to_string()], vec![host.to_string()])
+        );
+    }
+    // a surname of its own
+    for surname in ["Man in 't Veld", "in den Bosch"] {
+        assert_name_auth("Aus bus", surname)
+            .species("Aus", "bus")
+            .comb_authors(None, &[surname])
+            .nothing_else();
+    }
+}
+
+fn in_authors(name: &str, authorship: &str) -> (Vec<String>, Vec<String>) {
+    let n = nameparser::parse_name(name, Some(authorship), None, None).expect("a name");
+    (
+        n.combination_authorship.authors,
+        n.combination_authorship.in_authors,
+    )
+}
+
+#[test]
+fn a_range_of_years_after_an_in_citation() {
+    // the first, as in "Grunow, 1880-1885"; it was the last, or none for "1880-85"
+    for years in ["1880-1885", "1880-85"] {
+        let n = nameparser::parse_name(
+            &format!("Nitzschia linearis Grunow in Van Heurck, {years}"),
+            None,
+            None,
+            None,
+        )
+        .expect("parses");
+        assert_eq!(n.combination_authorship.authors, ["Grunow"]);
+        assert_eq!(n.combination_authorship.year.as_deref(), Some("1880"));
+        assert_eq!(n.warnings, [nameparser::model::warnings::YEAR_INTERPRETED]);
+    }
+}

@@ -32,7 +32,7 @@ binomial* only a trailing culture-collection accession is captured so far (categ
 general keyword-driven capture (`clone`/`isolate`/`voucher` after a determined binomial) is ⬜.
 Provenance keywords: `clone`, `isolate`, `strain`, `culture`, `voucher`, `specimen`, `sample`.
 
-### 2. Host-associated names — 🔶
+### 2. Host-associated names — ✅
 Common in plant pathology; the named organism is often a phytoplasma/fungus/virus *of* the host.
 
 ```
@@ -42,9 +42,8 @@ Persea americana phytoplasma
 Potato phytoplasma
 ```
 
-`Genus sp. phytoplasma` → INFORMAL, phrase `sp. phytoplasma` ✅. A bare `Genus phytoplasma` or a
-complete binomial + annotation (`Persea americana phytoplasma`) still parses as a plain scientific
-tri/binomial ⬜ — capturing the annotation needs the keyword thread (pinned as a boundary test).
+All of them are unparsable, `NameType.OTHER`: the phytoplasma is named after the plant it lives in, and
+the plant is no taxon to hang it off.
 
 ### 3. Environmental samples — ✅
 Descriptive, not identifiers → stay `OTHER`/`PLACEHOLDER` (deliberately *not* `IDENTIFIER`).
@@ -271,6 +270,8 @@ detection regexes from it.
 | SAG | Göttingen Algal Collection |
 | UTEX | University of Texas Algae Collection |
 | CCAP | Culture Collection of Algae and Protozoa |
+| NCPPB | National Collection of Plant Pathogenic Bacteria |
+| CFBP | Collection Française de Bactéries associées aux Plantes |
 
 Accession shapes the recogniser must tolerate:
 
@@ -399,8 +400,8 @@ hold. Both readings are wrong; neither is worth a fifth mechanism.
 
 ## Open backlog (summary)
 
-- ⬜ **Keyword-driven phrase capture** on a *complete binomial* (categories 1, 2) — `clone`/`isolate`/
-  `voucher`/`phytoplasma`/… after a determined name.
+- ⬜ **Keyword-driven phrase capture** on a *complete binomial* (category 1) — `clone`/`isolate`/`voucher`/…
+  after a determined name.
 - ⬜ **Pathovar/biovar/serovar as infraspecific ranks** (category 7); capitalised serovars
   (`Salmonella Typhi`).
 - ⬜ **Molecular clades / lineages** mis-parsing as scientific names (`Lineage B.1.1.7`, category 13).

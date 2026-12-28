@@ -5,10 +5,11 @@
 
 use std::sync::LazyLock;
 
-use regex::Regex;
+use crate::rx::Regex;
 
 use crate::model::{NamePart, NameType, NomCode, ParseError, Rank, State};
 use crate::pipeline::ParseContext;
+use crate::token::is_initial_x;
 use crate::unicode::java_trim;
 use crate::viral::is_viral;
 
@@ -67,13 +68,14 @@ static VIRUS: LazyLock<Regex> = LazyLock::new(|| {
 static GENETIC_ELEMENT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(?:vectors?|replicons?|(?:mega|mini)?plasmids?)\b").unwrap()
 });
+/// An author and a year, perhaps bracketed: `Chamberlin, 1941`, `(Chamberlin, 1941)`, `Marshall,
+/// 2008`.
+static DATED_AUTHOR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\p{Lu}\p{Ll}+(?:\s+(?:et|&)\s+al\.?)?,?\s+\(?(?:1[6-9]|20)\d\d\b").unwrap()
+});
 /// A plasmid outside brackets: `Plasmid pACYC184`, `Agrobacterium vitis plasmid pTiAB4`. In
 /// brackets it is a note on its host, `Agrobacterium rhizogenes (RI plasmid PRI1724)`, which
 /// parses. Not `Piroplasmida`.
-/// An author and a year, perhaps bracketed: `Chamberlin, 1941`, `(Chamberlin, 1941)`, `Marshall,
-/// 2008`.
-static DATED_AUTHOR: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\p{Lu}\p{Ll}+,?\s+\(?(?:1[6-9]|20)\d\d\b").unwrap());
 static PLASMID: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^[^(\[]*\b(?:mega|mini)?plasmids?\b").unwrap());
 
@@ -506,13 +508,38 @@ static PLACEHOLDER_KEYWORDS: LazyLock<Regex> = LazyLock::new(|| {
 /// sedis`) or `to <rank>` after it (`Bacillota, not assigned to class`); the comma is in neither
 /// group, and a plural rank word is no epithet (`Hacrobia classes incertae sedis`, #202).
 static ANCHORED_PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
-    let keyword = r"(?i:incertae(?-u:\s+)sedis|inc\.(?-u:\s*)sed\.?|unknown|unnamed|unassigned|not(?-u:\s+)assigned|unidentified|undetermined|indeterminate)";
+    let keyword = r"(?i:incertae(?-u:\s+)sedis|inc\.(?-u:\s*)sed\.?|unknown|unnamed|unassigned|not(?-u:\s+)assigned|unidentified|undetermined|indeterminate|undescribed|uncultured)";
     let rank_word = r"(?:sub|super|infra)?(?:species|genus|genera|family|families|familia|familiae|ordo|ordines|orders?|classis|classes|class|phylum|phyla|divisio|divisions?|kingdoms?|regnum|tribus|tribes?|sectio|sections?)|variety|form|hybrid|cultivar";
     Regex::new(&format!(
         r"^(\p{{Lu}}\p{{Ll}}+(?:(?-u:\s+)\(\p{{Lu}}\p{{Ll}}+\))?(?:(?-u:\s+)\p{{Ll}}[\p{{Ll}}\-]+){{0,2}}?),?(?-u:\s+)((?:(?:\p{{Ll}}{{1,8}}\.|{rank_word})(?-u:\s+)){{0,2}}(?:[(\[]{keyword}[)\]]|{keyword}\b.*))$"
     ))
     .unwrap()
 });
+/// The placement note behind something else (group 1), itself group 2.
+static INCERTAE_SEDIS_NOTE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(.*?)(?-u:[\s,;]*[(\[]?\s*\b)((?i:incertae(?-u:\s+)sedis|inc\.(?-u:\s*)sed))\.?(?-u:\s*)[)\]]?$")
+        .unwrap()
+});
+/// A genus, perhaps with a subgenus, that is followed by an author with a year or an author in
+/// brackets, or a bi- or trinomial followed by any author.
+static NAME_WITH_AUTHOR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^\p{Lu}\p{Ll}+(?:(?-u:\s+)\(\p{Lu}\p{Ll}+\))?(?:(?-u:\s+)(?:\(?\p{Lu}[^\d]*,?(?-u:\s+)\(?(?-u:1[789]\d\d|20\d\d)\)?|\(\p{Lu}[^()]*\)(?-u:\s+)\p{Lu}.*)$|(?:(?-u:\s+)(?:\p{Ll}{1,6}\.(?-u:\s*))?\p{Ll}[\p{Ll}\-]+)+(?-u:\s+)\(?(?:\p{Ll}{1,3}(?-u:\s+)){0,2}\p{Lu})",
+    )
+    .unwrap()
+});
+
+/// What stands before a closing "incertae sedis", and that note in lower case.
+pub(super) fn cut_incertae_sedis(s: &str) -> Option<(&str, String)> {
+    let caps = INCERTAE_SEDIS_NOTE.captures(s)?;
+    let note = caps[2].split_whitespace().collect::<Vec<_>>().join(" ");
+    let note = match note.to_lowercase() {
+        n if n.starts_with("inc.") => "inc. sed.".to_string(),
+        n => n,
+    };
+    Some((caps.get(1).unwrap().as_str(), note))
+}
+
 // One to four lowercase words ending in a generic organism word. Group 1 = the qualifier words
 // before it (`marine `, `delta `), group 2 = the remainder after it.
 static ORGANISM_LABEL: LazyLock<Regex> = LazyLock::new(|| {
@@ -583,6 +610,14 @@ static ORGANISM_LABEL_WORD: LazyLock<Regex> =
 static CAPITALISED_ORGANISM_WORD: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\p{Lu}[a-z]*archaeote(?:\s|$)").unwrap());
 
+/// A genus in `-bacterium` in lower case, group 1, with its epithet, group 2.
+static LOWER_CASE_BACTERIUM: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^([a-z]{3,}bacterium) ([a-z]{4,})(?: .*)?$").unwrap());
+/// A word after an organism label that is no epithet.
+static LABEL_WORD: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:clones?|strains?|isolates?|enrichment|cultures?|[a-z]*symbionts?|species|associated|from|with|samples?|scaffold|contig|phage|virus|plasmid|genus|genomosp|like|metagenome)$").unwrap()
+});
+
 /// [`ORGANISM_LABEL`]: `Some(Identifier)` when a strain/clone code follows the label, `Some(Other)`
 /// for any other label, `None` when it is no such label — or the label word is a real epithet
 /// with an authorship, its genus missing (`fungi Meigen, 1830`), left to the missing-genus path.
@@ -601,6 +636,14 @@ fn classify_organism_label(s: &str) -> Option<NameType> {
     } else {
         s
     };
+    // a genus in lower case: "mycobacterium tuberculosis", as "escherichia coli"
+    if LOWER_CASE_BACTERIUM
+        .captures(s)
+        // not the English names of the classes, "gammaproteobacterium"
+        .is_some_and(|caps| !caps[1].ends_with("proteobacterium") && !LABEL_WORD.is_match(&caps[2]))
+    {
+        return None;
+    }
     let caps = ORGANISM_LABEL.captures(s)?;
     let Some(rest) = caps.get(2).map(|m| m.as_str()) else {
         return Some(NameType::Other);
@@ -751,10 +794,18 @@ static NUMBERED_GROUP_PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// An indet marker with no taxon before it, perhaps with its number or code: `Sp. 12`, `sp. 16`,
 /// `Spec. 1`, `Sp.`, `Species 1` (#245). Nothing to anchor an informal name on, as for the numbered
-/// groups above; Java read the marker as a genus and dropped the number. An epithet after it makes
+/// groups above; Java read the marker as a genus and dropped the number. Nor is a new one with no
+/// name: `Sp. nov.`, `n. sp. 2`. An epithet after it makes
 /// the marker an abbreviated genus instead: `Sp. albiflora`.
 static INDET_MARKER_PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?i:sp|spp|spec|species)\.?(?:(?-u:\s+)[\d\p{Lu}][\p{L}\d.:_\-]*)?$").unwrap()
+    Regex::new(r"^(?i:(?:sp|spp|spec|species)\.?(?:(?-u:\s+)(?:nov\.?|nova|n\.))?|(?:subsp|ssp|var)\.(?-u:\s+)(?:nov\.?|n\.)|(?:n|nov)\.(?-u:\s*)(?:sp|spec|species|subsp|ssp|var)\.?)(?:(?-u:\s+)[\d\p{Lu}][\p{L}\d.:_\-]*)?$").unwrap()
+});
+/// The identifier of a name in a database instead of the name: `gbif:12345`, `irmng:1017387`,
+/// `urn:lsid:marinespecies.org:taxname:12345`, `https://www.gbif.org/species/5231190`. It was a genus
+/// "Gbif", and its number was lost. IDENTIFIER, as `BOLD:AAA0001` is.
+static DATABASE_IDENTIFIER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:[A-Za-z][A-Za-z_.\-]*:(?-u:\d)+|(?i:urn):[^\s]+:[^\s]+|(?i:https?)://[^\s]+)$")
+        .unwrap()
 });
 /// A record that names nothing: "None", "None recorded", "not recorded" (any case). Rust-only:
 /// Java parsed them as the genus "None" or "Not".
@@ -763,7 +814,7 @@ static NO_NAME_RECORDED: LazyLock<Regex> =
 // "Genus indet." / "Genus indet" patterns are INFORMAL, not PLACEHOLDER.
 /// Java: `Pattern.UNICODE_CHARACTER_CLASS`, no scoping.
 static INDET_SPECIES: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^[\p{Lu}][\p{L}\-]+(?:\s+[\p{Lu}][\p{L}]+)?\s+(?:indet|undet)\.?\s*$").unwrap()
+    Regex::new(r"^[\p{Lu}][\p{L}\-]+(?:\s+[\p{Lu}][\p{L}]+|\s+\([\p{Lu}][\p{L}]+\))?\s+(?:indet|undet)\.?\s*$").unwrap()
 });
 
 // Two or more Title-case words and nothing else: an informal group label once its quotes are gone.
@@ -774,6 +825,14 @@ static QUOTED_LABEL: LazyLock<Regex> =
 /// Java: `Pattern.CASE_INSENSITIVE`. Has `\b` (x2), no `\p{…}` → whole pattern wrapped.
 static CLADE_KEYWORD: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)(?-u:\bclade\b)").unwrap());
+
+/// The surname Clade: after an epithet or another author, and before a co-author or the year.
+static CLADE_AUTHOR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^\p{Lu}\p{Ll}+ \p{Ll}[\p{Ll}\-]+ .*?\(?Clade(?:,(?-u:\s*)(?-u:\d{4})| (?:&|et|and) )",
+    )
+    .unwrap()
+});
 
 // Monomial aggregate forms: "Iteaphila-group" / "Bartonella group" / "Foo-complex" — a single
 // Title-case uninomial + an aggregate marker. Since the stem is regex-constrained to a Title-case
@@ -922,6 +981,16 @@ pub fn run(original: &str, ctx: &mut ParseContext) -> Result<(), ParseError> {
         return Err(ParseError::new(NameType::Other, None, original));
     }
 
+    // A name with its author is a name however uncertain its placement, which is a note on it:
+    // `Aus bus Jones, 1900 incertae sedis`. Without an author the words stand for the unplaced
+    // members of a taxon, see below.
+    if let Some((name, note)) = cut_incertae_sedis(&s).filter(|(n, _)| NAME_WITH_AUTHOR.is_match(n))
+    {
+        ctx.name.add_taxonomic_note(&note);
+        s = name.to_string();
+        ctx.working = s.clone();
+    }
+
     // A placeholder keyword after a real taxon keeps the taxon: it is the anchor of the
     // placeholder (#185). Only the taxon parses on; Assemble makes the tail its phrase.
     // An authorship placeholder ("Ascidia zara author unknown") is no placeholder taxon, see below.
@@ -951,6 +1020,9 @@ pub fn run(original: &str, ctx: &mut ParseContext) -> Result<(), ParseError> {
         && !INDET_SPECIES.is_match(&s)
     {
         return Err(ParseError::new(NameType::Placeholder, None, original));
+    }
+    if DATABASE_IDENTIFIER.is_match(&s) {
+        return Err(ParseError::new(NameType::Identifier, None, original));
     }
     if GENUS_WORD_PLACEHOLDER.is_match(&s)
         || NUMBERED_GROUP_PLACEHOLDER.is_match(&s)
@@ -1055,7 +1127,7 @@ pub fn run(original: &str, ctx: &mut ParseContext) -> Result<(), ParseError> {
     // Phylogenetic clade label ("Amauropeltoid clade", "Unnamed clade") — an anchorless informal
     // grouping the model can't hang off a single taxon → Unparsable(OTHER). (Was `Err(INFORMAL)` in
     // 4.2.0; 5.0.0 forbids a parsable type in an unparsable result, and these have no clean anchor.)
-    if CLADE_KEYWORD.is_match(&s) {
+    if CLADE_KEYWORD.is_match(&s) && !CLADE_AUTHOR.is_match(&s) {
         return Err(ParseError::new(NameType::Other, None, original));
     }
 
@@ -1208,6 +1280,36 @@ fn rescue_label(ctx: &mut ParseContext, taxon: &str, label: &str) {
     ctx.preflight_complete = true;
 }
 
+/// The undotted initials G. V. of an author, before the surname (group 2) or after it (group 1), or
+/// of whoever submitted a sequence in that year: `Dendromus sp. 2 GV-2021`.
+static GV_INITIALS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(\p{Lu}\p{Ll}+,\s*)GV\b|\bGV\s+(\p{Lu}\p{Ll}+)|\bGV-20\d\d\b").unwrap()
+});
+
+/// A bi- or trinomial ending in a word of [`SOFT_WORD`] with an author behind it, no code or number.
+static SOFT_EPITHET_WITH_AUTHOR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^\p{Lu}\p{Ll}+\s+(?:\(\p{Lu}\p{Ll}+\)\s+)?(?:\p{Ll}[\p{Ll}\-]+\s+)?(?:vector|prion|particle)\s+(\(?(?:\p{Lu}\.\s?)*\p{Lu}\p{Ll}[\p{L}.,&'\-\s()]*)$",
+    )
+    .unwrap()
+});
+
+/// The first word of a construct, no genus: `Cloning vector`, `Expression vector Pichia`.
+static CONSTRUCT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(?:ing|ion|tle|[ai]ry|ial|virus|viral|gene|dna|cre|yeast|plasmid|plant|phage|cosmid|broad|low|high)$").unwrap()
+});
+
+/// See [`SOFT_EPITHET_WITH_AUTHOR`]. The disease in `Bse prion (Bovine spongiform encephalopathy)`
+/// is no author.
+fn has_authored_soft_epithet(s: &str) -> bool {
+    SOFT_EPITHET_WITH_AUTHOR.captures(s).is_some_and(|caps| {
+        !CONSTRUCT.is_match(first_word(s))
+            && !caps[1]
+                .split_whitespace()
+                .any(|w| w.starts_with(char::is_lowercase) && w.len() > 4)
+    })
+}
+
 /// Port of Java `private static void applyVirusGate(String s, ParseContext ctx, String
 /// original)`. Bucket A: a clean uni/binomial whose genus/monomial carries a viral rank
 /// suffix parses, recording `ctx.viral_shape`. Bucket B: everything else that trips the
@@ -1225,7 +1327,12 @@ fn apply_virus_gate(s: &str, ctx: &mut ParseContext, original: &str) -> Result<(
         }
         return Ok(()); // parse; a non-virus caller code is kept and wins over inference
     }
-    if PLASMID.is_match(s) && !HARD_VIRUS.is_match(s) {
+    // the initials of an author, "GV Smith" or "Pavlov, GV", are no granulosis virus, as in "Cydia
+    // pomonella GV"
+    let without_initials = GV_INITIALS.replace_all(s, "$1$2");
+    let s = without_initials.as_ref();
+    let hard = HARD_VIRUS.is_match(s);
+    if PLASMID.is_match(s) && !hard {
         return Err(ParseError::new(NameType::Other, None, original));
     }
     if !VIRUS.is_match(s) {
@@ -1250,7 +1357,11 @@ fn apply_virus_gate(s: &str, ctx: &mut ParseContext, original: &str) -> Result<(
     // animal genus (e.g. "Prion vittatus", "Prion Lacépède, 1799"), not a virus. Covers both
     // the clean binomial and the authored-monomial forms, which the last-word SOFT_WORD
     // rescue below misses.
-    if SOFT_GENUS.is_match(s) && !HARD_VIRUS.is_match(s) {
+    if SOFT_GENUS.is_match(s) && !hard {
+        return Ok(());
+    }
+    // and so is one as the epithet of a species with its author: "Ceylonesmus vector Chamberlin"
+    if !hard && has_authored_soft_epithet(s) {
         return Ok(());
     }
     // A soft word with an author and a year, in the name or given apart, is an epithet the inline
@@ -1262,7 +1373,7 @@ fn apply_virus_gate(s: &str, ctx: &mut ParseContext, original: &str) -> Result<(
             .authorship_input
             .as_deref()
             .is_some_and(|a| DATED_AUTHOR.is_match(a));
-    if !HARD_VIRUS.is_match(s) && dated {
+    if !hard && dated {
         return Ok(());
     }
     if clean && req.is_some() {
@@ -1281,7 +1392,7 @@ fn apply_virus_gate(s: &str, ctx: &mut ParseContext, original: &str) -> Result<(
             }
         }
     }
-    let virus = HARD_VIRUS.is_match(s) || !GENETIC_ELEMENT.is_match(s);
+    let virus = hard || !GENETIC_ELEMENT.is_match(s);
     Err(ParseError::new(
         NameType::Other,
         virus.then_some(NomCode::Virus),
@@ -1356,6 +1467,9 @@ fn looks_like_hybrid_formula(s: &str) -> bool {
         if i == 0 || cs[i - 1].1 != ' ' {
             continue;
         }
+        if ascii_x && is_initial_x(s, cs[i].0) {
+            continue;
+        }
         // Right of cross must be whitespace-separated; otherwise ×x is a notho marker
         // glued to an epithet (e.g. "var. ×alpina").
         if i + 1 >= n || cs[i + 1].1 != ' ' {
@@ -1363,6 +1477,16 @@ fn looks_like_hybrid_formula(s: &str) -> bool {
         }
         let left = java_trim(&s[..cs[i].0]);
         let right = java_trim(&s[cs[i + 1].0..]);
+        // Between a rank marker and its epithet the cross marks a nothotaxon, with the space or
+        // without (ICN Rec. H.3A.1): "Mentha × piperita var. × citrata"
+        if right.starts_with(char::is_lowercase)
+            && crate::pipeline::rank_markers::match_infraspecific_allow_notho(
+                last_word(left).trim_end_matches('.'),
+            )
+            .is_some()
+        {
+            continue;
+        }
         // Accept "?" as a valid right side (the second taxon is unspecified).
         let right_ok = contains_latin_word(right) || right.starts_with('?');
         if !right_ok {

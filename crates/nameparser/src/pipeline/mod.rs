@@ -21,7 +21,7 @@ pub(crate) use context::ParseContext;
 
 use std::sync::LazyLock;
 
-use regex::Regex;
+use crate::rx::Regex;
 
 use crate::model::name::split_gtdb_suffix;
 use crate::model::{
@@ -78,6 +78,17 @@ fn append_authorship_to_phrase(authorship: &str, name: &mut ParsedName) -> bool 
     }
     join_phrase(a, name);
     true
+}
+
+/// The authorship without the name some sources repeat in front of it, `Lophira alata` + `Lophira
+/// alata Banks ex Gaertn.f.`: the name became part of the first author.
+fn without_repeated_name(name: &str, authorship: String) -> String {
+    match java_trim(&authorship).strip_prefix(name) {
+        Some(rest) if name.contains(' ') && rest.starts_with(char::is_whitespace) => {
+            java_trim(rest).to_string()
+        }
+        _ => authorship,
+    }
 }
 
 /// `authorship` at the end of the phrase, unless the phrase already holds it.
@@ -158,7 +169,8 @@ pub fn run(
     // repaired up front (see `normalize_input`), but flagged: the source's encoding is broken
     let mojibake = has_mojibake(name) || authorship.is_some_and(has_mojibake);
     let authorship = authorship
-        .map(|a| stripandstash::collapse_double_brackets(normalize_quotes(&normalize_input(a))));
+        .map(|a| stripandstash::collapse_double_brackets(normalize_quotes(&normalize_input(a))))
+        .map(|a| without_repeated_name(&trimmed, a));
 
     // The length of the name as a whole, whichever column its authorship came in — counted once
     // when the name string already repeats it.
@@ -184,6 +196,19 @@ pub fn run(
         ctx.name.add_warning(warnings::LONG_NAME);
     }
     split_glued_phrase_name(&mut ctx);
+    stripandstash::strip_markup(&mut ctx);
+    ctx.working = stripandstash::shorten_indet_label(std::mem::take(&mut ctx.working));
+    // a genus in doubt, `Agrion (?) de Selys`, with the mark in the authorship column
+    if let Some(author) = ctx
+        .authorship_input
+        .as_deref()
+        .and_then(|a| java_trim(a).strip_prefix("(?)"))
+        .filter(|_| !ctx.working.contains(char::is_whitespace))
+        .map(str::to_string)
+    {
+        ctx.working.push_str(" (?)");
+        ctx.authorship_input = Some(author);
+    }
 
     // a taxon split off a placeholder that is no name itself leaves the placeholder as it was:
     // `Viruses incertae sedis`, `Mediterranean clade incertae sedis`
@@ -389,6 +414,10 @@ pub fn run(
                 if let Some(st) = parse_separate_authorship(&mut column, authorship) {
                     if same_authorship(own, &st) {
                         apply_authorship(&mut ctx.name, &st);
+                        // what only the name string says: "Smith, 1900 [1901]" + "Smith, 1900",
+                        // "L. : Fr." + "L."
+                        keep_details(&mut ctx.name.combination_authorship, &own.combination);
+                        keep_details(&mut ctx.name.basionym_authorship, &own.basionym);
                         extra_state = Some(st);
                     } else if may_conflict
                         && !holds_less(&st, own, ctx.name.published_in.as_deref())
@@ -700,9 +729,10 @@ fn qualify_trailing_doubt(ctx: &mut ParseContext) {
 /// `auct. misspelling for 'immatura'`, `lapsus`, `auct. err.`, `Filograna auct. misspelling`,
 /// `species name widely misspelled as diagramma`.
 /// A year before an `ex` and none after it: `Walbaum, 1792 ex Klein`, `(Owen, 1833 ex Leach)`.
-/// Group 1 is the comma before the year, if any.
+/// Group 1 is the comma before the year, if any. What follows its bracket is another author's:
+/// `(Oken, 1817 ex Cuvier) Smith, 1900`.
 static YEAR_BEFORE_EX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(,?)(?-u:\s*)(?:1[5-9]\d\d|20[0-2]\d)\)?(?-u:\s*),?(?-u:\s+)ex\.?(?-u:\s+)\p{Lu}[^\d()]*\)?(?-u:\s*)$")
+    Regex::new(r"(,?)(?-u:\s*)(?:1[5-9]\d\d|20[0-2]\d)\)?(?-u:\s*),?(?-u:\s+)ex\.?(?-u:\s+)\p{Lu}[^\d()]*(?:\).*)?$")
         .unwrap()
 });
 
@@ -823,14 +853,23 @@ fn restore_lost_letters(ctx: &mut ParseContext) {
                 hit = true;
             }
         };
-        if let Some(phrase) = n.phrase.as_mut() {
-            put_back(phrase);
+        for text in [
+            n.phrase.as_mut(),
+            n.published_in.as_mut(),
+            n.taxonomic_note.as_mut(),
+            n.nomenclatural_note.as_mut(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            put_back(text);
         }
         let mut restore = |a: &mut Authorship| {
             for author in a
                 .authors
                 .iter_mut()
                 .chain(a.ex_authors.iter_mut())
+                .chain(a.in_authors.iter_mut())
                 .chain(a.sanctioning_author.iter_mut())
             {
                 put_back(author);
@@ -894,6 +933,13 @@ fn parse_separate_authorship(ctx: &mut ParseContext, authorship: String) -> Opti
             &stripandstash::manuscript_in_as_ex(&auth_clean),
             &mut ctx.name,
         );
+        // a column of nothing but the citation, "in Chimonides, 1987": it follows the author of the
+        // name string
+        let auth_clean = if auth_clean.starts_with("in ") || auth_clean.starts_with("In ") {
+            format!(" {auth_clean}")
+        } else {
+            auth_clean
+        };
         let auth_clean = stripandstash::strip_in_author_citations(ctx, auth_clean);
         let auth_clean = stripandstash::strip_authorship_reference_steps(ctx, auth_clean);
         // after the in-citation, as on the name string: "Busk ms in Chimonides, 1987"
@@ -1025,6 +1071,18 @@ fn apply_authorship(name: &mut ParsedName, st: &AuthState) {
     }
 }
 
+/// Fills in from `own` what the same authorship in another spelling, `now`, does not say: its imprint
+/// year, the brackets of its year and its sanctioning author.
+fn keep_details(now: &mut Authorship, own: &Authorship) {
+    if now.imprint_year.is_none() {
+        now.imprint_year.clone_from(&own.imprint_year);
+    }
+    if now.sanctioning_author.is_none() {
+        now.sanctioning_author.clone_from(&own.sanctioning_author);
+    }
+    now.bracketed_year |= own.bracketed_year && now.year == own.year;
+}
+
 /// Java's repeated `codeState == null || (!codeState.combination.exists() &&
 /// !codeState.basionymPresent)` guard (`Pipeline.java:132, 141`): true when `state` carries
 /// no code-relevant signal yet (no authorship state picked at all, or one that has neither
@@ -1079,6 +1137,11 @@ fn split_glued_phrase_name(ctx: &mut ParseContext) {
         return;
     };
     let prefix = caps.get(1).unwrap().as_str().to_string();
+    // the word itself is no taxon (#211), `GenusANIC_3` as little as `Genus ANIC_3`
+    if prefix == "Genus" {
+        ctx.working = format!("{prefix} {}", &caps[2]);
+        return;
+    }
     let suffix = caps.get(2).unwrap().as_str().to_string();
     ctx.name.phrase = Some(suffix);
     ctx.name.type_ = NameType::Informal;

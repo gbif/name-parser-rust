@@ -16,7 +16,7 @@ fn uninomials_without_authorship() {
 fn uninomials_with_authorship() {
     // group: Uninomials with authorship — author whitespace around dots is collapsed
     // ("M.T. Lucas" → "M.T.Lucas"), ligatures/diacritics kept verbatim, year-bearing
-    // trinomials become SUBSPECIES (clearly zoological).
+    // trinomials stay INFRASPECIFIC_NAME without a code: a year tells no code (#60).
     assert_name("Tremoctopus violaceus Delle Chiaje, 1830")
         .species("Tremoctopus", "violaceus")
         .comb_authors(Some("1830"), &["Delle Chiaje"])

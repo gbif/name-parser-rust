@@ -9,7 +9,6 @@ authors = ["Markus Döring <mdoering@gbif.org>"]
 license = "Apache-2.0"
 description = "A faithful Rust port of the scientific name parser from the Global Biodiversity Information Facility (GBIF): parses biological scientific names into their structured components (genus, epithets, authorship, rank, nomenclatural code)."
 repository = "https://github.com/gbif/name-parser-rust"
-homepage = "https://github.com/gbif/name-parser-rust"
 documentation = "https://docs.rs/gbif-name-parser"
 readme = "README.md"
 keywords = ["taxonomy", "biodiversity", "gbif", "nomenclature", "parser"]
@@ -24,6 +23,8 @@ name = "nameparser"
 
 [dependencies]
 regex = "1.11"
+# The parser of the `regex` crate, already in its tree: `rx.rs` reads off it what a match must contain.
+regex-syntax = "0.8"
 fancy-regex = "0.21"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

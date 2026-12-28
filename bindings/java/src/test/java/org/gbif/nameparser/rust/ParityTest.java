@@ -90,7 +90,7 @@ class ParityTest {
 
     System.out.println(String.format(Locale.ROOT,
         "ParityTest (NameParserRust vs Rust golden snapshot): %d compared, %d diffs", compared, diffs));
-    assertTrue(compared >= 8000, "only " + compared + " rows compared — is the golden truncated?");
+    assertTrue(compared >= 4300, "only " + compared + " rows compared — is the golden truncated?");
     if (diffs > 0) {
       System.err.println("First " + examples.size() + " of " + diffs + " diff(s):");
       examples.forEach(System.err::println);

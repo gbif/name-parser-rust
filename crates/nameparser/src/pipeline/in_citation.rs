@@ -12,10 +12,10 @@
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
-use regex::Regex;
+use crate::rx::Regex;
 
 use crate::pipeline::authorship_parser;
-use crate::token::tokenize;
+use crate::token::{is_particle, tokenize};
 
 const TITLE_WORDS_TXT: &str = include_str!("../../resources/citation-title-words.txt");
 
@@ -104,6 +104,52 @@ pub(crate) fn team(citation: &str) -> Vec<String> {
     authors
 }
 
+/// The rest of an authorship, no title of a work: "Hal. et Kindb.", "Jones et al., 1990) Brown,
+/// 2000", "Bonpland et Kunth ex Spreng.", "Heim de Balsac & Jones, [1950]". Nothing in it but
+/// capitalised names of at most three words, particles, the words and signs that join authors, and
+/// years; and no word of a title, which tells "Ann. Bot. et Zool." from "Hal. et Kindb.".
+pub(crate) fn continues_authors(tail: &str) -> bool {
+    static YEAR: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^[12](?-u:\d{3})(?:[a-zA-Z]|[-–/](?-u:\d{2,4})|\?)?$").unwrap()
+    });
+    static SANCTIONED: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r":\s*(?:Fr|Pers)\b\.?").unwrap());
+    // "Jardin de la Malmaison"; Jardin alone is an author
+    if tail.starts_with("Jardin d") {
+        return false;
+    }
+    let tail = SANCTIONED.replace_all(tail, " ");
+    let mut capitalised = 0;
+    tail.split_whitespace().all(|raw| {
+        let word = raw.trim_matches(['(', '[', ')', ']', ',', ';', '.', '&']);
+        let ends_author = raw.ends_with([',', ';', '&', ')', ']']);
+        let ok = if word.is_empty() || YEAR.is_match(word) || AUTHOR_JOINS.contains(&word) {
+            capitalised = 0;
+            true
+        } else if word.starts_with(char::is_uppercase) {
+            capitalised += 1;
+            capitalised <= 3
+                && word
+                    .chars()
+                    .all(|c| c.is_alphabetic() || matches!(c, '.' | '-' | '\''))
+                && !word.split(['.', '-']).any(|w| {
+                    let w = w.to_lowercase();
+                    TITLE_WORDS.contains(w.as_str()) || TITLE_ABBREVIATIONS.contains(w.as_str())
+                })
+        } else {
+            matches!(word, "al" | "f" | "fil" | "den" | "dem" | "'t")
+                || (is_particle(word) && !matches!(word, "of" | "in" | "und"))
+        };
+        if ends_author {
+            capitalised = 0;
+        }
+        ok
+    })
+}
+
+/// Words between two authors.
+const AUTHOR_JOINS: &[&str] = &["et", "and", "ex", "y"];
+
 /// One author as the authorship parser writes it: some word of two letters or more, no bare
 /// initials, and no word of a title (`Gard.Dict.`, `Ann.Sci.Nat.`, `Nova Acta`).
 fn is_author(author: &str) -> bool {
@@ -147,6 +193,33 @@ mod tests {
         assert_eq!(t("Underw. & Britton (eds.)"), ["Underw.", "Britton"]);
         assert_eq!(t("Chen, editor, 1993"), ["Chen"]);
         assert_eq!(t("Rech. f. (ed.)"), ["Rech.f."]);
+    }
+
+    #[test]
+    fn the_rest_of_an_authorship() {
+        for tail in [
+            "Hal. et Kindb.",
+            "Arg. et Smith, 1880",
+            "Bonpland et Kunth ex Spreng.",
+            "Jones et al., 1990) Brown, 2000",
+            "Jones et Brown, 1950-1951",
+            "Jones et Brown, 1950 [1951]",
+            "Jones et Brown : Fr.",
+            "Mendes de Souza, 1950",
+            "Sybren de Hoog, Ruoyu Li",
+        ] {
+            assert!(continues_authors(tail), "{tail}");
+        }
+        for tail in [
+            "Ann. Bot. et Zool.",
+            "Flora de Cuba",
+            "Journal of the Botanical Research Institute of Texas 4(2): 611",
+            "Missouri Botanical Garden de Saint Louis 75: 1658-1662",
+            "Revue de Botanique",
+            "The Birds of Africa, 1950",
+        ] {
+            assert!(!continues_authors(tail), "{tail}");
+        }
     }
 
     #[test]

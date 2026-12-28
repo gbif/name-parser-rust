@@ -171,3 +171,40 @@ fn the_unparsed_rest_of_both_columns_is_kept() {
         .warning(&[warnings::AUTHORSHIP_CONFLICT])
         .nothing_else();
 }
+
+#[test]
+fn a_repeated_authorship_keeps_what_only_the_name_string_says() {
+    assert_name_auth("Boletus versicolor L. : Fr.", "L.")
+        .species("Boletus", "versicolor")
+        .comb_authors(None, &["L."])
+        .sanct_author("Fr.")
+        .code(NomCode::Botanical)
+        .nothing_else();
+    assert_name_auth("Aus bus Smith, 1900 [1901]", "Smith, 1900")
+        .species("Aus", "bus")
+        .comb_authors(Some("1900"), &["Smith"])
+        .imprint_year("1901")
+        .nothing_else();
+    assert_name_auth("Aus bus Smith, [1900]", "Smith, 1900")
+        .species("Aus", "bus")
+        .comb_authors(Some("1900"), &["Smith"])
+        .bracketed_year()
+        .nothing_else();
+}
+
+#[test]
+fn an_authorship_of_only_the_citing_work_follows_the_author_of_the_name() {
+    // "in Chimonides" became the author and replaced Busk
+    assert_name_auth("Aus bus Busk", "in Chimonides, 1987")
+        .species("Aus", "bus")
+        .comb_authors(Some("1987"), &["Busk"])
+        .comb_in_authors(&["Chimonides"])
+        .published_in("Chimonides, 1987")
+        .published_in_year(Some(1987))
+        .nothing_else();
+    assert_name_auth("Aus bus", "in Chimonides, 1987")
+        .species("Aus", "bus")
+        .published_in("Chimonides, 1987")
+        .published_in_year(Some(1987))
+        .nothing_else();
+}

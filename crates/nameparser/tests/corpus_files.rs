@@ -4,7 +4,7 @@
 //! `testdata/*.txt` file must parse the way the file is named for. The golden snapshot only pins
 //! the benchmark corpus, so these lists were otherwise unchecked.
 
-use nameparser::model::{NameType, NomCode};
+use nameparser::model::{NameType, NomCode, State};
 use nameparser::ParseResult;
 
 /// Lines that are known not to parse as their file says, each with the reason. Every entry must
@@ -30,6 +30,25 @@ fn lines(file: &str) -> Option<Vec<String>> {
             .map(str::to_string)
             .collect(),
     )
+}
+
+/// A name twice in a file checks nothing more, and makes every change of its parse show up twice.
+#[test]
+fn no_name_is_listed_twice() {
+    for file in [
+        "benchmark-data.txt",
+        "hybrids.txt",
+        "names-with-authors.txt",
+        "other.txt",
+        "otu.txt",
+        "placeholder.txt",
+        "viruses.txt",
+    ] {
+        let mut seen = std::collections::HashSet::new();
+        for name in lines(file).unwrap_or_default() {
+            assert!(seen.insert(name.clone()), "testdata/{file}: {name:?}");
+        }
+    }
 }
 
 /// Asserts `expected` for every line of `file`, except the [`KNOWN`] ones, which must still fail.
@@ -91,11 +110,34 @@ fn other_strings_are_unparsable() {
 
 #[test]
 fn names_with_authors_keep_their_authors() {
-    check("names-with-authors.txt", |r| {
-        r.parsed().is_some_and(|pn| {
-            pn.combination_authorship.has_authors() || pn.basionym_authorship.has_authors()
-        })
-    });
+    // all of them: nothing is left unparsed, and every year and surname of the line is in the
+    // authorship or the reference
+    let Some(names) = lines("names-with-authors.txt") else {
+        return;
+    };
+    for name in &names {
+        let result = nameparser::parse(name, None, None, None);
+        let pn = result
+            .parsed()
+            .unwrap_or_else(|| panic!("{name} is a name"));
+        assert_eq!(pn.state, State::Complete, "{name}");
+        let authorship = format!(
+            "{} {}",
+            pn.authorship_complete().unwrap_or_default(),
+            pn.published_in.as_deref().unwrap_or_default()
+        );
+        let epithets = name
+            .split_whitespace()
+            .skip(1)
+            .skip_while(|w| !w.starts_with(|c: char| c == '(' || c.is_uppercase()));
+        for word in epithets.flat_map(|w| w.split(['.', ',', '(', ')', '-'])) {
+            let whole = word.chars().count() > 1 && !word.starts_with(char::is_lowercase);
+            assert!(
+                !whole || authorship.contains(word),
+                "{name:?}: {word} is not in {authorship:?}"
+            );
+        }
+    }
 }
 
 /// Benchmark names `parse` returns in breach of its contract, each still expected to.

@@ -7,7 +7,7 @@
 //! Only the **singular** canonical suffixes are matched, so Linnaean look-alikes such as
 //! the mollusk genus `Crassatellites` (`-satellites`) are not misread as viral.
 
-use regex::Regex;
+use crate::rx::Regex;
 use std::sync::LazyLock;
 
 /// Java `GENUS` (ViralSuffix.java:17-18): genus-rank viral suffixes. Java compiles this

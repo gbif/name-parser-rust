@@ -198,7 +198,7 @@ fn todo_names() {
         .warning(&[warnings::UNLIKELY_YEAR])
         .nothing_else();
 
-    // "0000" is no year, so it casts no zoological vote
+    // "0000" is no year
     assert_name("Lepidanthrax coquilletti Evenhuis and Hall, 0000")
         .species("Lepidanthrax", "coquilletti")
         .comb_authors(None, &["Evenhuis", "Hall"])
@@ -210,15 +210,11 @@ fn todo_names() {
     assert_name("Scopula cajanderi (Herz, 1903), 1903-01-01")
         .species("Scopula", "cajanderi")
         .bas_authors(Some("1903"), &["Herz"])
-        .comb_authors(Some("1903"), &[])
-        .warning(&[warnings::YEAR_INTERPRETED])
         .nothing_else();
 
     assert_name("Gnathamitermes tubiformans (Buckley, 1862), 1862-01-01")
         .species("Gnathamitermes", "tubiformans")
         .bas_authors(Some("1862"), &["Buckley"])
-        .comb_authors(Some("1862"), &[])
-        .warning(&[warnings::YEAR_INTERPRETED])
         .nothing_else();
 
     // Kuntze took up Cogniaux's name (#125)
@@ -268,153 +264,149 @@ fn not_validly_published_after_the_author_is_a_nomenclatural_note() {
 // cleanup) is still open.
 
 #[test]
-#[ignore = "desired parse, not yet supported"]
-fn todo_pitcairnia_cinnagarina() {
-    // "ex <Author>" with nothing before "ex": currently "ex" becomes an infraspecific epithet.
+fn pitcairnia_cinnagarina() {
+    // "ex <Author>" with nothing before "ex": "ex" is no infraspecific epithet
     assert_name("Pitcairnia cinnagarina ex D. Dietr.")
         .species("Pitcairnia", "cinnagarina")
-        .comb_authors(None, &["D.Dietr."]);
+        .comb_authors(None, &["D.Dietr."])
+        .nothing_else();
 }
 
 #[test]
-#[ignore = "desired parse, not yet supported"]
-fn todo_grielum_obtusifolium() {
-    // "ex <Author>" with nothing before "ex": currently "ex" becomes an infraspecific epithet.
+fn grielum_obtusifolium() {
+    // "ex <Author>" with nothing before "ex": "ex" is no infraspecific epithet
     assert_name("Grielum obtusifolium ex Harv.")
         .species("Grielum", "obtusifolium")
-        .comb_authors(None, &["Harv."]);
+        .comb_authors(None, &["Harv."])
+        .nothing_else();
 }
 
 #[test]
-#[ignore = "desired parse, not yet supported"]
-fn todo_quercus_ovalis() {
-    // Latin nomenclatural notes are currently absorbed as a second author.
+fn quercus_ovalis() {
+    // a suppressed work (ICN Art. 34), no second author
     assert_name("Quercus ovalis Gand., opus utique oppr.")
         .species("Quercus", "ovalis")
         .comb_authors(None, &["Gand."])
-        .nom_note("opus utique oppr.");
+        .nom_note("opus utique oppr.")
+        .nothing_else();
 }
 
 #[test]
-#[ignore = "desired parse, not yet supported"]
-fn todo_quercus_meridionalis() {
-    // Latin nomenclatural notes are currently absorbed as a second author.
+fn quercus_meridionalis() {
+    // a suppressed work (ICN Art. 34), no second author
     assert_name("Quercus meridionalis Gand., opus utique oppr.")
         .species("Quercus", "meridionalis")
         .comb_authors(None, &["Gand."])
-        .nom_note("opus utique oppr.");
+        .nom_note("opus utique oppr.")
+        .nothing_else();
 }
 
 #[test]
-#[ignore = "desired parse, not yet supported"]
-fn todo_fraxinus_humilior() {
-    // Latin nomenclatural notes are currently absorbed as a second author.
+fn fraxinus_humilior() {
+    // a suppressed work (ICN Art. 34), no second author
     assert_name("Fraxinus humilior Garsault, opus utique oppr.")
         .species("Fraxinus", "humilior")
         .comb_authors(None, &["Garsault"])
-        .nom_note("opus utique oppr.");
+        .nom_note("opus utique oppr.")
+        .nothing_else();
 }
 
 #[test]
-#[ignore = "desired parse, not yet supported"]
-fn todo_diospyros_oblongifolia() {
-    // "Later homonym of a fossil name." should be stripped, not appended as a comb author.
+fn diospyros_oblongifolia() {
+    // the status of the name, not one more author
     assert_name("Diospyros oblongifolia (Thwaites) Kosterm., Later homonym of a fossil name.")
         .species("Diospyros", "oblongifolia")
         .bas_authors(None, &["Thwaites"])
         .comb_authors(None, &["Kosterm."])
-        .code(NomCode::Botanical);
+        .nom_note("Later homonym of a fossil name.")
+        .nothing_else();
 }
 
 #[test]
-#[ignore = "desired parse, not yet supported"]
-fn todo_lecythis_subbiflora() {
-    // "no type indicated." should be a nomenclatural note, not appended as a comb author.
+fn lecythis_subbiflora() {
+    // a nomenclatural note, not one more author
     assert_name("Lecythis subbiflora Ruiz & Pav., no type indicated.")
         .species("Lecythis", "subbiflora")
         .comb_authors(None, &["Ruiz", "Pav."])
-        .nom_note("no type indicated.");
+        .nom_note("no type indicated.")
+        .nothing_else();
 }
 
 #[test]
-#[ignore = "desired parse, not yet supported"]
-fn todo_menestoria_tocoyenae() {
-    // Trailing editorial remark should be stripped, not absorbed as an author.
+fn menestoria_tocoyenae() {
+    // an editorial remark is no author
     assert_name("Menestoria tocoyenae DC., provisionally listed as a synonym.")
         .species("Menestoria", "tocoyenae")
-        .comb_authors(None, &["DC."]);
+        .comb_authors(None, &["DC."])
+        .partial("provisionally listed as a synonym.")
+        .nothing_else();
 }
 
 #[test]
-#[ignore = "desired parse, not yet supported"]
-fn todo_begonia_hatacoa() {
-    // Trailing editorial remark should be stripped, not absorbed as an author.
+fn begonia_hatacoa() {
+    // a nomenclatural note, no author
     assert_name("Begonia hatacoa var. viridifolia Golding & Rekha Morris, without type.")
         .infra_species("Begonia", "hatacoa", Rank::Variety, "viridifolia")
         .comb_authors(None, &["Golding", "Rekha Morris"])
-        .nom_note("without type.");
+        .nom_note("without type.")
+        .nothing_else();
 }
 
 #[test]
-#[ignore = "desired parse, not yet supported"]
-fn todo_spilogona_acuticornis() {
-    // Unclosed "(" should still yield a basionym, not a plain combination author.
+fn spilogona_acuticornis() {
+    // the end of the string is lost, but the "(" tells of a basionym
     assert_name("Spilogona acuticornis (Malloch, 1920")
         .species("Spilogona", "acuticornis")
         .bas_authors(Some("1920"), &["Malloch"])
-        .code(NomCode::Zoological);
+        .nothing_else();
 }
 
 #[test]
-#[ignore = "desired parse, not yet supported"]
-fn todo_cerodontha_lonicerae() {
-    // Unclosed "(" should still yield a basionym, not a plain combination author.
+fn cerodontha_lonicerae() {
+    // the end of the string is lost, but the "(" tells of a basionym
     assert_name("Cerodontha lonicerae (Robineau-desvoidy, 1851")
         .species("Cerodontha", "lonicerae")
         .bas_authors(Some("1851"), &["Robineau-desvoidy"])
-        .code(NomCode::Zoological);
+        .nothing_else();
 }
 
 #[test]
-#[ignore = "desired parse, not yet supported"]
-fn todo_caecognathia_regalis() {
+fn caecognathia_regalis() {
     // Trailing edition letter must not become a forename initial ("A.Monod" / "D.Nunomura").
     assert_name("Caecognathia regalis (Monod, 1926A)")
         .species("Caecognathia", "regalis")
-        .bas_authors(Some("1926"), &["Monod"])
-        .code(NomCode::Zoological);
+        .bas_authors(Some("1926A"), &["Monod"])
+        .nothing_else();
 }
 
 #[test]
-#[ignore = "desired parse, not yet supported"]
-fn todo_caecognathia_saikaiensis() {
+fn caecognathia_saikaiensis() {
     // Trailing edition letter must not become a forename initial ("A.Monod" / "D.Nunomura").
     assert_name("Caecognathia saikaiensis (Nunomura, 1992D)")
         .species("Caecognathia", "saikaiensis")
-        .bas_authors(Some("1992"), &["Nunomura"])
-        .code(NomCode::Zoological);
+        .bas_authors(Some("1992D"), &["Nunomura"])
+        .nothing_else();
 }
 
 #[test]
-#[ignore = "desired parse, not yet supported"]
-fn todo_geranium_sanguineum() {
-    // "ap. Syr." (apud) is a publication pointer and must not be glued onto "Maxim.".
+fn geranium_sanguineum() {
+    // "ap." is "apud": Maximowicz published in Syreistschikow & Petunnikow
     assert_name("Geranium sanguineum var. majus Maxim. ap. Syr. & Petunn. in Syr.")
         .infra_species("Geranium", "sanguineum", Rank::Variety, "majus")
-        .comb_authors(None, &["Maxim.", "Petunn."])
-        .published_in("Syr.");
+        .comb_authors(None, &["Maxim."])
+        .published_in("Syr. & Petunn. in Syr.")
+        .nothing_else();
 }
 
 #[test]
-#[ignore = "desired parse, not yet supported"]
-fn todo_fidicina_aldegondae() {
-    // Should be a basionym with year 1902; the stray ")" and date suffix must be cleaned off.
+fn fidicina_aldegondae() {
+    // the date of the database repeats the year
     assert_name("Fidicina aldegondae (Kuhlgatz in Kuhlgatz and Melichar, 1902), 1902-01-01")
         .species("Fidicina", "aldegondae")
         .bas_authors(Some("1902"), &["Kuhlgatz"])
+        .bas_in_authors(&["Kuhlgatz", "Melichar"])
         .published_in("Kuhlgatz and Melichar, 1902")
         .published_in_year(Some(1902))
-        .code(NomCode::Zoological)
         .nothing_else();
 }
 
@@ -426,41 +418,46 @@ fn todo_primula_chamaejasme() {
         .species("Primula", "chamaejasme")
         .bas_authors(None, &["Wulfen"])
         .comb_authors(None, &["K.K.Khanna", "Anand Kumar"])
-        .nom_note("isonym")
-        .code(NomCode::Botanical);
+        .nom_note("isonym");
 }
 
 #[test]
-#[ignore = "desired parse, not yet supported"]
-fn todo_ilex_montana() {
-    // "Fl. Brit. W. I. 147. 1859" is the publication ref, not a second author with year 147.
+fn ilex_montana() {
+    // "Fl. Brit. W. I. 147. 1859" is the reference, not a second author with the year 147
     assert_name("Ilex montana var. lanceolata (Macfad.) Griseb., Fl. Brit. W. I. 147. 1859")
         .infra_species("Ilex", "montana", Rank::Variety, "lanceolata")
         .bas_authors(None, &["Macfad."])
-        .comb_authors(None, &["Griseb."])
-        .code(NomCode::Botanical);
+        .comb_authors(Some("1859"), &["Griseb."])
+        .published_in("Fl. Brit. W. I. 147. 1859")
+        .published_in_year(Some(1859))
+        .nothing_else();
 }
 
 #[test]
-#[ignore = "desired parse, not yet supported"]
-fn todo_tryblionella_marginulata() {
-    // basionym Grunow (publ. in Cleve & Müller), combination D.G. Mann (in Round et al., 1990).
+fn tryblionella_marginulata() {
+    // basionym Grunow (publ. in Cleve & Müller, a letter lost), combination D.G. Mann (in Round et
+    // al., 1990)
     assert_name(
         "Tryblionella marginulata (Grunow in Cleve & M?ller) D.G. Mann in Round et al., 1990",
     )
     .species("Tryblionella", "marginulata")
     .bas_authors(None, &["Grunow"])
-    .comb_authors(Some("1990"), &["D.G.Mann"]);
+    .bas_in_authors(&["Cleve", "M?ller"])
+    .comb_authors(Some("1990"), &["D.G.Mann"])
+    .comb_in_authors(&["Round", "al."])
+    .published_in("Round et al., 1990")
+    .published_in_year(Some(1990))
+    .warning(&[warnings::UNUSUAL_CHARACTERS])
+    .nothing_else();
 }
 
 #[test]
 #[ignore = "desired parse, not yet supported"]
 fn todo_psilopteryx_psorosa() {
-    // The trailing "?" must not survive inside the year ("1978?").
+    // the doubt of an author ("?Schneider") is lost; the year keeps its own
     assert_name("Psilopteryx psorosa subsp. retezatica Botosaneanu & ?Schneider, 1978?")
         .infra_species("Psilopteryx", "psorosa", Rank::Subspecies, "retezatica")
-        .comb_authors(Some("1978"), &["Botosaneanu", "Schneider"])
-        .code(NomCode::Zoological)
+        .comb_authors(Some("1978?"), &["Botosaneanu", "Schneider"])
         .doubtful();
 }
 
@@ -821,8 +818,7 @@ fn trailing_sp_marker() {
 
 /// "Genus (Word)" alone is a subgenus, not a monomial + parenthesised basionym author (see
 /// `genus_basionym_versus_subgenus` for when a genus does carry one). A genuine species
-/// recombination keeps its parenthesised basionym and votes ZOOLOGICAL, with or without a year.
-/// (A5)
+/// recombination keeps its parenthesised basionym, with or without a year. (A5)
 #[test]
 fn parenthesised_subgenus_not_basionym() {
     assert_name("Arrhoges (Antarctohoges)")

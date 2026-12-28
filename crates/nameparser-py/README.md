@@ -7,7 +7,7 @@ C-ABI or marshalling floor here**: PyO3 wraps the core `nameparser::model::Parse
 directly, with one getter per field mapping it straight to its idiomatic Python type — no JVM,
 no JSON round-trip, no separately-installed native library to locate at runtime.
 
-Field parity with the core is validated over this repo's full ~11,302-name test corpus,
+Field parity with the core is validated over this repo's full ~7,600-name test corpus,
 cross-checked against the independent Java `name-parser` oracle: **0 diffs** (see
 `crates/nameparser-py/python/tests/test_parity.py`).
 
@@ -108,7 +108,7 @@ Three test files under `python/tests/`:
   calls `to_dict()`).
 - `test_parity.py` — the corpus parity gate: diffs `nameparser.parse(name).to_dict()`, and
   `UnparsableNameError`'s message/`name_type`/`code`, against an independent Java-oracle (or
-  Rust-CLI-fallback) row for every one of the ~11,302 corpus names. Needs a JDK on `PATH`
+  Rust-CLI-fallback) row for every one of the ~7,600 corpus names. Needs a JDK on `PATH`
   (falls back to the release `nameparser-cli` binary if the Java shaded jar isn't available).
 
 Build a wheel (not published) with:

@@ -64,7 +64,7 @@ Test, then commit and push:
 ```sh
 cargo test --workspace --exclude nameparser-py       # py needs maturin, not plain cargo
 cargo build -p nameparser-ffi --release              # the cdylib the Java tests load
-mvn -f bindings/java/pom.xml test                    # ParityTest 8,017/0 + smoke
+mvn -f bindings/java/pom.xml test                    # ParityTest 4,302/0 + smoke
 git add -A && git commit -m "Release 0.2.1" && git push
 ```
 

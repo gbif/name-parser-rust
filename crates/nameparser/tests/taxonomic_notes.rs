@@ -1026,3 +1026,82 @@ fn a_bracket_holding_equals_is_set_aside() {
         .phrase("sp. (= RFK/3921)")
         .nothing_else();
 }
+
+/// The authorship after `s.s.` was left unparsed, while the one after `s.str.` was read.
+#[test]
+fn an_authorship_after_sensu_stricto() {
+    for marker in ["s.s.", "s.str."] {
+        assert_name(&format!("Festuca ovina {marker} (L.) Mill."))
+            .species("Festuca", "ovina")
+            .bas_authors(None, &["L."])
+            .comb_authors(None, &["Mill."])
+            .sensu(marker)
+            .nothing_else();
+    }
+}
+
+#[test]
+fn pro_parte_before_a_note() {
+    // "L.p.p." was the author
+    for name in ["Aus bus L. p.p. non Mill.", "Aus bus L., p.p., non Mill."] {
+        assert_name(name)
+            .species("Aus", "bus")
+            .comb_authors(None, &["L."])
+            .sensu("non Mill.")
+            .doubtful()
+            .nothing_else();
+    }
+}
+
+#[test]
+fn an_aggregate_marker_in_the_authorship() {
+    assert_name_auth("Aus bus", "L. agg.")
+        .binomial("Aus", None, "bus", Rank::SpeciesAggregate)
+        .comb_authors(None, &["L."])
+        .nothing_else();
+}
+
+/// A name with its author is a name, its uncertain placement a note. It was no name at all, a
+/// placeholder, or with the authorship apart left the words unparsed.
+#[test]
+fn incertae_sedis_after_the_author() {
+    for tail in [
+        " incertae sedis",
+        ", incertae sedis",
+        " (incertae sedis)",
+        " [Incertae Sedis]",
+    ] {
+        assert_name(&format!("Aus bus Jones, 1900{tail}"))
+            .species("Aus", "bus")
+            .comb_authors(Some("1900"), &["Jones"])
+            .sensu("incertae sedis")
+            .nothing_else();
+        assert_name_auth("Aus bus", &format!("Jones, 1900{tail}"))
+            .species("Aus", "bus")
+            .comb_authors(Some("1900"), &["Jones"])
+            .sensu("incertae sedis")
+            .nothing_else();
+    }
+    assert_name("Aus bus (Smith) Jones incertae sedis")
+        .species("Aus", "bus")
+        .bas_authors(None, &["Smith"])
+        .comb_authors(None, &["Jones"])
+        .sensu("incertae sedis")
+        .nothing_else();
+    assert_name("Aus Jones, 1900 incertae sedis")
+        .monomial("Aus")
+        .comb_authors(Some("1900"), &["Jones"])
+        .sensu("incertae sedis")
+        .nothing_else();
+    assert_name_auth("Aus bus", "incertae sedis")
+        .species("Aus", "bus")
+        .sensu("incertae sedis")
+        .nothing_else();
+    // without an author it stands for the unplaced members of the taxon
+    assert_placeholder("Aus incertae sedis")
+        .taxon("Aus")
+        .taxon_rank(Rank::Unranked)
+        .rank(Rank::Unranked)
+        .phrase("incertae sedis")
+        .nothing_else();
+}

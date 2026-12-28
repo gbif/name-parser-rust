@@ -109,3 +109,20 @@ fn a_bracketed_second_year_after_a_comma_is_the_imprint_year() {
         .imprint_year("1839")
         .nothing_else();
 }
+
+#[test]
+fn imprint_years_in_quotes_alone_and_in_square_brackets() {
+    // ICZN Rec. 22A.2.3; the quoted year was a cultivar
+    for name in [
+        "Ctenotus alacer Storr, 1970 \"1969\"",
+        "Ctenotus alacer Storr, 1970, \"1969\"",
+        "Ctenotus alacer Storr, 1970 [imprint 1969]",
+        "Ctenotus alacer Storr, 1970 [not 1969]",
+    ] {
+        assert_name(name)
+            .species("Ctenotus", "alacer")
+            .comb_authors(Some("1970"), &["Storr"])
+            .imprint_year("1969")
+            .nothing_else();
+    }
+}

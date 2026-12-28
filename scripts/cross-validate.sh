@@ -15,7 +15,7 @@
 # Usage:
 #   scripts/cross-validate.sh [corpus-name ...]
 #
-#   With no arguments, runs over the default corpus set this task cross-validated: the 8017-name
+#   With no arguments, runs over the default corpus set this task cross-validated: the 4,302-name
 #   benchmark corpus plus the 6 Java `name-parser` test-resource corpora
 #   (names-with-authors/hybrids/other/otu/placeholder/viruses) copied into testdata/.
 #
